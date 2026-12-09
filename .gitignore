@@ -1,0 +1,21 @@
+/node_modules
+/oh_modules
+/local.properties
+/.idea
+**/build
+**/.preview
+/.hvigor
+.cxx
+/.clangd
+/.clang-format
+/.clang-tidy
+**/.test
+/.appanalyzer
+/.cache
+
+# 编辑器/手动备份文件，禁止入库
+*.bak*
+*.old
+*.orig
+*~
+*.tmp

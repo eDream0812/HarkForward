@@ -1,0 +1,56 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Bark 通知转发模块"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Bark 转发器主入口"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "HarkForward"
+    },
+    {
+      "name": "NotificationSubscriberExtAbility_desc",
+      "value": "通知订阅扩展，用于将通知转发至 Bark"
+    },
+    {
+      "name": "NotificationSubscriberExtAbility_label",
+      "value": "通知订阅器"
+    },
+    {
+      "name": "reason_subscribe_notification",
+      "value": "订阅系统通知，以便通过 Bark 转发到您的 iOS 设备"
+    },
+    {
+      "name": "reason_internet",
+      "value": "通过网络将通知内容发送到您的 Bark 服务器"
+    },
+    {
+      "name": "reason_bundle_info",
+      "value": "获取通知来源应用名称和图标"
+    },
+    {
+      "name": "reason_bluetooth",
+      "value": "读取已配对蓝牙设备地址，用于通过蓝牙模块订阅通知转发"
+    },
+    {
+      "name": "reason_network_info",
+      "value": "在转发通知前检测网络是否就绪，避免熄屏唤醒后请求失败"
+    },
+    {
+      "name": "reason_running_lock",
+      "value": "转发期间短暂防止系统休眠，确保重试能够完成"
+    },
+    {
+      "name": "reason_call_forward",
+      "value": "监听来电状态并发送来电提醒推送"
+    },
+    {
+      "name": "CallKeepAliveWork_desc",
+      "value": "定时恢复来电提醒服务状态并补发离线积压通知"
+    }
+  ]
+}

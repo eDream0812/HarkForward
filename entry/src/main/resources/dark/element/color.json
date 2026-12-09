@@ -1,0 +1,120 @@
+{
+  "color": [
+    {
+      "name": "start_window_background",
+      "value": "#000000"
+    },
+    {
+      "name": "primary",
+      "value": "#0A84FF"
+    },
+    {
+      "name": "on_primary",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "primary_variant",
+      "value": "#409FFF"
+    },
+    {
+      "name": "background",
+      "value": "#000000"
+    },
+    {
+      "name": "surface",
+      "value": "#CC1C1C1E"
+    },
+    {
+      "name": "surface_variant",
+      "value": "#D92A2A2C"
+    },
+    {
+      "name": "surface_elevated",
+      "value": "#E62C2C2E"
+    },
+    {
+      "name": "card_bg",
+      "value": "#CC1C1C1E"
+    },
+    {
+      "name": "surface_glass",
+      "value": "#B31C1C1E"
+    },
+    {
+      "name": "sheet_bg",
+      "value": "#1C1C1E"
+    },
+    {
+      "name": "text_primary",
+      "value": "#E6E6E6"
+    },
+    {
+      "name": "text_secondary",
+      "value": "#A6A6A6"
+    },
+    {
+      "name": "text_tertiary",
+      "value": "#848484"
+    },
+    {
+      "name": "text_disabled",
+      "value": "#868686"
+    },
+    {
+      "name": "divider",
+      "value": "#2E2E30"
+    },
+    {
+      "name": "primary_tint",
+      "value": "#12325A"
+    },
+    {
+      "name": "success",
+      "value": "#36D399"
+    },
+    {
+      "name": "success_light",
+      "value": "#0D2B1F"
+    },
+    {
+      "name": "danger",
+      "value": "#FF4D4F"
+    },
+    {
+      "name": "danger_light",
+      "value": "#2B0D0D"
+    },
+    {
+      "name": "warning",
+      "value": "#FFA900"
+    },
+    {
+      "name": "warning_light",
+      "value": "#2B1E00"
+    },
+    {
+      "name": "bottom_bar_bg",
+      "value": "#991C1C1E"
+    },
+    {
+      "name": "bottom_bar_border",
+      "value": "#33FFFFFF"
+    },
+    {
+      "name": "shadow_light",
+      "value": "#0AFFFFFF"
+    },
+    {
+      "name": "header_gradient_start",
+      "value": "#0A84FF"
+    },
+    {
+      "name": "header_gradient_end",
+      "value": "#0059C6"
+    },
+    {
+      "name": "tab_icon_inactive",
+      "value": "#E6E6E6"
+    }
+  ]
+}
