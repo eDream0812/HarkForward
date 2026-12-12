@@ -125,6 +125,36 @@ jobs:
       APP_VERSION: ${{ needs.prepare.outputs.app_version }}
       VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
     steps:
+      # --------------------------------------------------------
+      # 关键：本仓库是 sha256 对象格式（git ≥ 2.29 才能读写），
+      # 而 CI 镜像基于 ubuntu:20.04 自带 git 2.25。
+      # actions/checkout 在第一个 step 执行，必须在此之前装好新版 git：
+      # 用 git-core PPA 直接装到 /usr/bin（PATH 最前，checkout 用的就是它）。
+      # 注：step 内改 PATH 对 checkout 无效（checkout 提前解析环境），
+      #     所以必须装到系统路径，不能装到自定义目录。
+      # --------------------------------------------------------
+      - name: 安装新版 git（sha256 仓库必需，必须在 checkout 之前）
+        if: needs.prepare.outputs.runner_pool == 'ubuntu-24.04'
+        run: |
+          set -euo pipefail
+          if git init --object-format=sha256 /tmp/__gitprobe >/dev/null 2>&1; then
+            rm -rf /tmp/__gitprobe
+            echo "git $(git --version) 已支持 sha256，跳过安装"
+            exit 0
+          fi
+          echo "镜像内 $(git --version) 过旧，从 git-core PPA 安装新版"
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends software-properties-common ca-certificates 2>&1 | tail -2
+          add-apt-repository -y ppa:git-core/ppa 2>&1 | tail -2
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends git 2>&1 | tail -2
+          hash -r
+          git --version
+          git init --object-format=sha256 /tmp/__gitprobe >/dev/null 2>&1 \
+            && rm -rf /tmp/__gitprobe \
+            || { echo "错误: 新版 git 仍不支持 sha256"; exit 1; }
+
       - name: Checkout
         uses: actions/checkout@v7
 
