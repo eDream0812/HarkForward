@@ -4,7 +4,9 @@
 # New beta tags use slots 01–98; the stable tag uses slot 99.
 
 version_parse() {
+  # 兼容历史 tag 前缀 Ver（如 Ver2.8.0）与标准前缀 v；输出统一用 v 前缀
   local value="${1#v}"
+  value="${value#Ver}"
   local pattern='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.([1-9][0-9]*))?$'
   if [[ ! "$value" =~ $pattern ]]; then
     echo "错误: 版本 '$1' 应为 x.y.z 或 x.y.z-beta.n" >&2

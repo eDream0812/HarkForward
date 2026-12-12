@@ -108,7 +108,7 @@ while IFS= read -r candidate; do
     LATEST_STAGE="$VERSION_STAGE"
     LATEST_BETA="${VERSION_BETA:-0}"
   fi
-done < <(git tag --list 'v[0-9]*')
+done < <(git tag --list 'v[0-9]*' 'Ver[0-9]*')
 
 MAJOR_BASE="$((LATEST_MAJOR + 1)).0.0"
 NEXT_MINOR=$((LATEST_MINOR + 1))
@@ -157,7 +157,7 @@ while IFS= read -r candidate; do
      [ "$VERSION_STAGE" = "beta" ] && [ "$VERSION_BETA" -gt "$MAX_BETA" ]; then
     MAX_BETA="$VERSION_BETA"
   fi
-done < <(git tag --list "v$TARGET_BASE-beta.*")
+done < <(git tag --list "v$TARGET_BASE-beta.*" "Ver$TARGET_BASE-beta.*")
 NEXT_BETA=$((MAX_BETA + 1))
 STABLE_NAME="$TARGET_BASE"
 version_parse "$STABLE_NAME" || exit 1
