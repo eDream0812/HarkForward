@@ -87,6 +87,11 @@ export class ForwardRuleMatcher {
     return result;
   }
 
+  /** 规则测试入口：忽略 enabled，只判断条件是否命中（供规则卡片“测试”使用） */
+  static testRule(rule: ForwardRule, input: ForwardRuleInput): boolean {
+    return ForwardRuleMatcher.matchRule(rule, input);
+  }
+
   private static matchRule(rule: ForwardRule, input: ForwardRuleInput): boolean {
     if (rule.conditions.length === 0) {
       return true;

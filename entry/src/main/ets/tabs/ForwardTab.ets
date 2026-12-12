@@ -3,8 +3,10 @@ import { ForwardRule, RuleCondition } from '../models/ForwardRule';
 import { PushServer } from '../models/PushServer';
 import { ForwardRuleStore } from '../utils/ForwardRuleStore';
 import { ServerStore } from '../utils/ServerStore';
+import { ForwardRuleInput, ForwardRuleMatcher } from '../utils/ForwardRuleMatcher';
+import { BarkSendResult, BarkSender } from '../utils/BarkSender';
 import { LayoutUtil } from '../utils/LayoutUtil';
-import { UiUtils } from '../utils/UiUtils';
+import { UiUtils, MaterialConfig } from '../utils/UiUtils';
 import { RuleSheet } from '../components/RuleSheet';
 import { GlassCardModifier } from '../utils/CardStyles';
 import {
@@ -25,6 +27,15 @@ export struct ForwardTab {
   @Local servers: PushServer[] = [];
   @Local showRuleSheet: boolean = false;
   @Local editingRule: ForwardRule | null = null;
+  @Local showTestSheet: boolean = false;
+  @Local testingRule: ForwardRule | null = null;
+  @Local testAppInput: string = '';
+  @Local testTitleInput: string = '';
+  @Local testContentInput: string = '';
+  @Local testResultText: string = '';
+  @Local testResultDetail: string = '';
+  @Local testResultSuccess: boolean = false;
+  @Local isTestingRuleSending: boolean = false;
 
   private context: common.UIAbilityContext | null = null;
   private readonly cardModifier: GlassCardModifier = new GlassCardModifier();
@@ -113,6 +124,112 @@ export struct ForwardTab {
     );
   }
 
+  private openRuleTest(rule: ForwardRule): void {
+    this.testingRule = rule;
+    this.testAppInput = '';
+    this.testTitleInput = '';
+    this.testContentInput = '';
+    this.testResultText = '';
+    this.testResultDetail = '';
+    this.testResultSuccess = false;
+    this.isTestingRuleSending = false;
+    this.showTestSheet = true;
+  }
+
+  private closeRuleTest(): void {
+    this.showTestSheet = false;
+    this.testingRule = null;
+  }
+
+  private usableTargets(rule: ForwardRule): PushServer[] {
+    const targets: PushServer[] = [];
+    for (let i = 0; i < this.servers.length; i++) {
+      const server: PushServer = this.servers[i];
+      if (!server.isUsable()) {
+        continue;
+      }
+      if (rule.targetAllServers || rule.targetServerIds.indexOf(server.id) >= 0) {
+        targets.push(server);
+      }
+    }
+    return targets;
+  }
+
+  private async runRuleTest(): Promise<void> {
+    if (!this.testingRule || this.isTestingRuleSending) {
+      return;
+    }
+    if (this.testTitleInput.trim().length === 0 && this.testContentInput.trim().length === 0) {
+        this.testResultSuccess = false;
+      this.testResultText = '请输入通知标题或通知内容';
+      this.testResultDetail = '测试需要实际发送请求，至少填写标题或内容。';
+      return;
+    }
+
+    const rule: ForwardRule = this.testingRule;
+    const input = new ForwardRuleInput();
+    input.appName = this.testAppInput.trim();
+    input.bundleName = this.testAppInput.trim();
+    input.title = this.testTitleInput;
+    input.body = this.testContentInput;
+    input.additionalText = '';
+
+    const matched: boolean = ForwardRuleMatcher.testRule(rule, input);
+    this.testResultSuccess = false;
+    if (!matched) {
+      this.testResultText = '规则未命中';
+      this.testResultDetail = '输入的应用、标题或内容不满足该规则的匹配条件，不会发送请求。';
+      return;
+    }
+    const targets: PushServer[] = this.usableTargets(rule);
+    if (targets.length === 0) {
+      this.testResultText = '条件命中，但没有可用目标服务器';
+      this.testResultDetail = '请检查规则目标服务器是否已删除或停用。';
+      return;
+    }
+    const names: string[] = [];
+    for (let i = 0; i < targets.length; i++) {
+      names.push(targets[i].name.length > 0 ? targets[i].name : targets[i].serverUrl);
+    }
+
+    this.testResultText = '正在发送测试请求...';
+    this.testResultDetail = `目标：${names.join('、')}` + (rule.enabled ? '' : '（规则已停用，本次为手动测试）');
+    this.isTestingRuleSending = true;
+    try {
+      const tasks: Promise<BarkSendResult>[] = [];
+      for (let i = 0; i < targets.length; i++) {
+        tasks.push(BarkSender.send(targets[i], input.title, input.body, input.appName));
+      }
+      const results: BarkSendResult[] = await Promise.all(tasks);
+      let successCount: number = 0;
+      const failures: string[] = [];
+      for (let i = 0; i < results.length; i++) {
+        if (results[i].success) {
+          successCount++;
+        } else {
+          failures.push(`${names[i]}：${results[i].message}`);
+        }
+      }
+      this.testResultSuccess = successCount === targets.length;
+      if (successCount === targets.length) {
+        this.testResultText = '测试发送成功';
+        this.testResultDetail = `已发送到：${names.join('、')}`;
+      } else if (successCount > 0) {
+        this.testResultText = '部分发送成功';
+        this.testResultDetail = `成功 ${successCount}/${targets.length}；失败：${failures.join('；')}`;
+      } else {
+        this.testResultText = '测试发送失败';
+        this.testResultDetail = failures.join('；');
+      }
+    } catch (e) {
+      this.testResultSuccess = false;
+      this.testResultText = '测试发送失败';
+      this.testResultDetail = (e as Error).message;
+    } finally {
+      this.isTestingRuleSending = false;
+    }
+  }
+
   private enabledCount(): number {
     let count: number = 0;
     for (let i = 0; i < this.rules.length; i++) {
@@ -194,6 +311,23 @@ export struct ForwardTab {
         onSave: (rule: ForwardRule) => { this.handleRuleSaved(rule); },
         onClose: () => { this.handleSheetClose(); }
       })
+
+      Column()
+        .width(0)
+        .height(0)
+        .bindSheet($$this.showTestSheet, this.RuleTestSheet(), {
+          detents: [SheetSize.LARGE],
+          showClose: true,
+          dragBar: false,
+          title: {
+            title: '测试转发规则',
+            subtitle: this.testingRule !== null
+              ? (this.testingRule.name.length > 0 ? this.testingRule.name : '未命名规则')
+              : ''
+          },
+          systemMaterial: MaterialConfig.sheet(),
+          onDisappear: () => { this.closeRuleTest(); }
+        })
     }
     .width('100%')
     .height('100%')
@@ -240,6 +374,86 @@ export struct ForwardTab {
   }
 
   @Builder
+  RuleTestSheet(): void {
+    Column() {
+      Scroll() {
+        Column() {
+          Text('模拟一条通知并检查是否命中当前规则；命中后会实际向规则的目标服务器发送请求。')
+            .fontSize(12).fontColor($r('app.color.text_tertiary')).width('100%').lineHeight(18)
+
+          Text('应用（名称或包名）')
+            .fontSize(13).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: 16, bottom: 6 })
+          TextInput({ text: this.testAppInput, placeholder: '如：短信 / com.ohos.mms' })
+            .width('100%').height(44).fontSize(14)
+            .backgroundColor($r('app.color.surface_variant')).borderRadius(10)
+            .padding({ left: 14, right: 14 })
+            .onChange((value: string) => { this.testAppInput = value; })
+
+          Text('通知标题')
+            .fontSize(13).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: 14, bottom: 6 })
+          TextInput({ text: this.testTitleInput, placeholder: '输入通知标题' })
+            .width('100%').height(44).fontSize(14)
+            .backgroundColor($r('app.color.surface_variant')).borderRadius(10)
+            .padding({ left: 14, right: 14 })
+            .onChange((value: string) => { this.testTitleInput = value; })
+
+          Text('通知内容')
+            .fontSize(13).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: 14, bottom: 6 })
+          TextArea({ text: this.testContentInput, placeholder: '输入通知内容' })
+            .width('100%').height(100).fontSize(14)
+            .backgroundColor($r('app.color.surface_variant')).borderRadius(10)
+            .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+            .onChange((value: string) => { this.testContentInput = value; })
+
+          Button(this.isTestingRuleSending ? '发送中...' : '测试并发送')
+            .type(ButtonType.Capsule).width('100%').height(44).fontSize(15).fontWeight(FontWeight.Medium)
+            .backgroundColor($r('app.color.primary')).fontColor($r('app.color.on_primary'))
+            .enabled(!this.isTestingRuleSending)
+            .opacity(this.isTestingRuleSending ? 0.7 : 1)
+            .margin({ top: 18 })
+            .onClick(() => { this.runRuleTest(); })
+
+          if (this.testResultText.length > 0) {
+            Column() {
+              Text(this.testResultText)
+                .fontSize(14).fontWeight(FontWeight.Medium)
+                .fontColor(this.testResultText === '测试发送成功'
+                  ? $r('app.color.success')
+                  : (this.testResultText === '部分发送成功' ||
+                    this.testResultText === '正在发送测试请求...' ||
+                    this.testResultText === '条件命中，但没有可用目标服务器'
+                    ? $r('app.color.warning')
+                    : $r('app.color.danger')))
+                .width('100%')
+              if (this.testResultDetail.length > 0) {
+                Text(this.testResultDetail)
+                  .fontSize(12).fontColor($r('app.color.text_tertiary'))
+                  .width('100%').margin({ top: 4 }).lineHeight(18)
+              }
+            }
+            .width('100%')
+            .padding(12)
+            .borderRadius(10)
+            .backgroundColor($r('app.color.surface_variant'))
+            .margin({ top: 14 })
+          }
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+        .justifyContent(FlexAlign.Start)
+      }
+      .layoutWeight(1)
+      .align(Alignment.TopStart)
+      .scrollBar(BarState.Auto)
+      .edgeEffect(EdgeEffect.Spring)
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Start)
+    .padding({ left: 20, right: 20, top: 16, bottom: 16 })
+  }
+
+  @Builder
   RuleCard(rule: ForwardRule): void {
     Column() {
       Row() {
@@ -275,6 +489,9 @@ export struct ForwardTab {
       }.width('100%').margin({ top: 6 })
 
       Row() {
+        Button('测试', { buttonStyle: ButtonStyleMode.NORMAL, controlSize: ControlSize.SMALL })
+          .onClick(() => { this.openRuleTest(rule); })
+          .margin({ right: 8 })
         Button('编辑', { buttonStyle: ButtonStyleMode.NORMAL, controlSize: ControlSize.SMALL })
           .onClick(() => { this.openEditRule(rule); })
           .margin({ right: 8 })
