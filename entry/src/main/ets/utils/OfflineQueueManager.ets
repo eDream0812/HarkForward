@@ -5,7 +5,6 @@ import { BarkSendResult, BarkSender } from './BarkSender';
 import { PreferencesUtil } from './PreferencesUtil';
 import { NotificationHistoryManager } from './NotificationHistoryManager';
 import { AppConstants, RecordStatus } from './Constants';
-import { AppConfig } from '../models/AppConfig';
 import { Logger } from './Logger';
 import { KeepAliveWorkUtil } from './KeepAliveWorkUtil';
 
@@ -220,7 +219,6 @@ export class OfflineQueueManager {
       let sawStillOffline = false;
 
       await NotificationHistoryManager.load(context);
-      const appConfig: AppConfig = await PreferencesUtil.getAppConfig(context);
       const allServers: PushServer[] = await PreferencesUtil.getPushServers(context);
 
       const budget: number = budgetMs ?? AppConstants.FLUSH_BUDGET_MS;
@@ -271,7 +269,7 @@ export class OfflineQueueManager {
         await OfflineQueueManager.markInflight(item.recordId, context);
 
         const tasks: Promise<BarkSendResult>[] = targets.map((server: PushServer): Promise<BarkSendResult> => {
-          return BarkSender.send(server, appConfig, item.pushTitle, item.pushBody, item.appName);
+          return BarkSender.send(server, item.pushTitle, item.pushBody, item.appName);
         });
         const results: BarkSendResult[] = await Promise.all(tasks);
 

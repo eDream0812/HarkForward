@@ -1,7 +1,6 @@
 import { runningLock } from '@kit.BasicServicesKit';
 import { util } from '@kit.ArkTS';
 import { PushServer } from '../models/PushServer';
-import { AppConfig } from '../models/AppConfig';
 import { Logger } from './Logger';
 import { BarkEncrypt } from './BarkEncrypt';
 import { NetworkGate } from './NetworkGate';
@@ -172,7 +171,6 @@ export class BarkSender {
 
   static async send(
     server: PushServer,
-    appConfig: AppConfig,
     title: string,
     body: string,
     appName?: string,
@@ -197,7 +195,7 @@ export class BarkSender {
     Logger.info(`Sending to ${server.type}: ${pushUrl}`);
 
     let pushTitle = title;
-    if (appConfig.includeAppName && appName && appName.length > 0) {
+    if (appName && appName.length > 0) {
       pushTitle = `[${appName}] ${title}`;
     }
 
@@ -514,7 +512,7 @@ export class BarkSender {
     return result;
   }
 
-  static async testConnection(server: PushServer, appConfig: AppConfig): Promise<BarkSendResult> {
+  static async testConnection(server: PushServer): Promise<BarkSendResult> {
     let body: string;
     if (server.isBark() && server.enableEncryption) {
       body = '这是一条来自 HarmonyOS 的加密推送，如果您收到了说明配置正确。';
@@ -535,7 +533,6 @@ export class BarkSender {
     }
     return BarkSender.send(
       server,
-      appConfig,
       '推送测试',
       body,
       'HarkForward'

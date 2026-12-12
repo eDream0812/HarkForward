@@ -1,7 +1,6 @@
 import { observer } from '@kit.TelephonyKit';
 import { call } from '@kit.TelephonyKit';
 import { common } from '@kit.AbilityKit';
-import { AppConfig } from '../models/AppConfig';
 import { PushServer } from '../models/PushServer';
 import { BarkSender, BarkSendResult } from './BarkSender';
 import { PreferencesUtil } from './PreferencesUtil';
@@ -138,7 +137,6 @@ export class CallForwardUtil {
   private static async sendCallAlert(context: common.Context, phoneNumber: string): Promise<void> {
     try {
       const body: string = phoneNumber.length > 0 ? `${phoneNumber} 正在来电` : '您的设备正在响铃';
-      const appConfig = await PreferencesUtil.getAppConfig(context);
       const servers = await PreferencesUtil.getPushServers(context);
       const enabledServers: PushServer[] = [];
       for (let i = 0; i < servers.length; i++) {
@@ -154,7 +152,7 @@ export class CallForwardUtil {
       const sendTasks: Promise<BarkSendResult>[] = [];
       for (let i = 0; i < enabledServers.length; i++) {
         sendTasks.push(BarkSender.send(
-          enabledServers[i], appConfig,
+          enabledServers[i],
           '来电提醒', body, '来电提醒',
           true
         ));

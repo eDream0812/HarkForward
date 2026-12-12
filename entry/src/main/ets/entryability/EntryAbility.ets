@@ -43,9 +43,7 @@ export default class EntryAbility extends UIAbility {
     Logger.info('Ability onWindowStageCreate');
 
     PreferencesUtil.getAppConfig(this.context)
-      .then(async (config: AppConfig) => {
-        // 消费扩展进程学习的“应用名→包名”结果，把名称条目迁移为包名条目
-        await PreferencesUtil.consolidateLearnedNames(config, this.context);
+      .then((config: AppConfig) => {
         MaterialConfig.setEnabled(config.immersiveMaterial);
         // 运行日志：按用户配置同步文件日志开关（设置页切换时另行实时同步）
         Logger.setFileEnabled(config.logEnabled);

@@ -3,8 +3,9 @@ import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { AppConfig } from '../models/AppConfig';
 import { PushServer } from '../models/PushServer';
+import { ForwardRule } from '../models/ForwardRule';
 import { Logger } from './Logger';
-import { AppConstants, FilterMode, ThemeMode } from './Constants';
+import { AppConstants, ThemeMode } from './Constants';
 import { AssetKeyStore } from './AssetKeyStore';
 import { AsyncLock } from './AsyncLock';
 
@@ -21,7 +22,8 @@ export class PreferencesUtil {
   public static readonly KEY_PUSH_SERVERS = 'push_servers';
   /** 离线补发队列：网络不可用时积压待发的通知（与历史记录分开存，规避 load 重置竞态） */
   public static readonly KEY_OFFLINE_QUEUE = 'offline_queue';
-  public static readonly KEY_LEARNED_NAME_MAP = 'learned_name_map';
+  /** 通知转发规则列表（主进程写、扩展进程读） */
+  public static readonly KEY_FORWARD_RULES = 'forward_rules';
 
   private static store: preferences.Preferences | null = null;
   private static initPromise: Promise<void> | null = null;
@@ -205,6 +207,52 @@ export class PreferencesUtil {
     return [];
   }
 
+  // ==================== Forward rules ====================
+
+  static async saveForwardRules(rules: ForwardRule[], context?: common.Context): Promise<void> {
+    await PreferencesUtil.persistenceLock.run(async (): Promise<void> => {
+      const store = await PreferencesUtil.ensureStore(context);
+      if (!store) {
+        Logger.error(`'${PreferencesUtil.KEY_FORWARD_RULES}' save skipped: preferences store unavailable`);
+        return;
+      }
+      try {
+        const items: string[] = [];
+        for (let i = 0; i < rules.length; i++) {
+          items.push(rules[i].toJson());
+        }
+        store.putSync(PreferencesUtil.KEY_FORWARD_RULES, JSON.stringify(items));
+        await store.flush();
+        Logger.info(`Forward rules saved (${rules.length} rules)`);
+      } catch (e) {
+        const err = e as BusinessError;
+        Logger.error(`Failed to save forward rules: code=${err.code}, message=${err.message}`);
+      }
+    });
+  }
+
+  static async getForwardRules(context?: common.Context): Promise<ForwardRule[]> {
+    const store = await PreferencesUtil.ensureStore(context);
+    if (!store) {
+      Logger.warn('Preferences store not available, returning empty rule list');
+      return [];
+    }
+    try {
+      const jsonStr = store.getSync(PreferencesUtil.KEY_FORWARD_RULES, '') as string;
+      if (jsonStr && jsonStr.length > 0) {
+        const items = JSON.parse(jsonStr) as string[];
+        const rules: ForwardRule[] = [];
+        for (let i = 0; i < items.length; i++) {
+          rules.push(ForwardRule.fromJson(items[i]));
+        }
+        return rules;
+      }
+    } catch (e) {
+      Logger.error('Failed to read forward rules', e);
+    }
+    return [];
+  }
+
   static async saveAllConfig(appConfig: AppConfig, servers: PushServer[], context?: common.Context): Promise<void> {
     await PreferencesUtil.persistenceLock.run(async (): Promise<void> => {
       const store = await PreferencesUtil.ensureStore(context);
@@ -228,94 +276,6 @@ export class PreferencesUtil {
         Logger.error(`Failed to save all config: code=${err.code}, message=${err.message}`);
       }
     });
-  }
-
-  // ==================== Learned name map（扩展进程写入，主进程消费） ====================
-  // 扩展进程转发通知时，把按应用名添加的名单条目学习到的包名写入该键。
-  // 主进程在启动/进入设置页时调用 consolidateLearnedNames 消费：迁移为正式包名条目后清空。
-  // 扩展进程绝不写 app_config，避免与主进程的常态写回互相覆盖。
-
-  static async getLearnedNameMap(context?: common.Context): Promise<Map<string, string>> {
-    const map = new Map<string, string>();
-    const store = await PreferencesUtil.ensureStore(context);
-    if (!store) {
-      return map;
-    }
-    try {
-      const jsonStr = store.getSync(PreferencesUtil.KEY_LEARNED_NAME_MAP, '') as string;
-      if (jsonStr && jsonStr.length > 0) {
-        const entries = JSON.parse(jsonStr) as string[][];
-        if (Array.isArray(entries)) {
-          for (let i = 0; i < entries.length; i++) {
-            const entry = entries[i];
-            if (entry.length === 2 && entry[0].length > 0 && entry[1].length > 0) {
-              map.set(entry[0], entry[1]);
-            }
-          }
-        }
-      }
-    } catch (e) {
-      Logger.error('Failed to read learned name map', e);
-    }
-    return map;
-  }
-
-  static async saveLearnedNameMap(map: Map<string, string>, context?: common.Context): Promise<void> {
-    await PreferencesUtil.persistenceLock.run(async (): Promise<void> => {
-      const store = await PreferencesUtil.ensureStore(context);
-      if (!store) {
-        Logger.error(`'${PreferencesUtil.KEY_LEARNED_NAME_MAP}' save skipped: preferences store unavailable`);
-        return;
-      }
-      try {
-        const entries: string[][] = [];
-        map.forEach((bundle: string, name: string) => {
-          entries.push([name, bundle]);
-        });
-        store.putSync(PreferencesUtil.KEY_LEARNED_NAME_MAP, JSON.stringify(entries));
-        await store.flush();
-      } catch (e) {
-        const err = e as BusinessError;
-        Logger.error(`Failed to save learned name map: code=${err.code}, message=${err.message}`);
-      }
-    });
-  }
-
-  /**
-   * 仅主进程调用：消费扩展进程写入的学习结果。
-   * 把已学习到包名的名称条目迁移为正式包名条目（filteredAppNames 移除、
-   * filteredBundles 添加、bundleNameMap 补显示名），保存后清空学习键。
-   * 有实际迁移时返回 true。
-   */
-  static async consolidateLearnedNames(config: AppConfig, context?: common.Context): Promise<boolean> {
-    const learned = await PreferencesUtil.getLearnedNameMap(context);
-    if (learned.size === 0) {
-      return false;
-    }
-    let changed = false;
-    // learned 是 Map<应用名, 包名>；Map.forEach 回调签名是 (value, key)，
-    // 所以这里第一个参数是包名、第二个是应用名，别按 (key, value) 的直觉读。
-    learned.forEach((bundle: string, name: string) => {
-      const idx = config.filteredAppNames.indexOf(name);
-      if (idx >= 0) {
-        config.filteredAppNames.splice(idx, 1);
-        config.filteredAppNames = [...config.filteredAppNames];
-        if (!config.filteredBundles.includes(bundle)) {
-          config.filteredBundles.push(bundle);
-        }
-        if (!config.bundleNameMap.has(bundle)) {
-          config.bundleNameMap.set(bundle, name);
-        }
-        changed = true;
-        Logger.info(`Learned name entry consolidated: ${name} -> ${bundle}`);
-      }
-    });
-    // 全量消费：陈旧条目（名称已被用户删除）一并清除，重新添加时会再次学习
-    await PreferencesUtil.saveLearnedNameMap(new Map<string, string>(), context);
-    if (changed) {
-      await PreferencesUtil.saveAppConfig(config, context);
-    }
-    return changed;
   }
 
   // ==================== Offline queue ====================
@@ -392,26 +352,11 @@ export class PreferencesUtil {
       const oldConfig = JSON.parse(oldConfigStr) as Record<string, Object>;
 
       const appConfig = new AppConfig();
-      appConfig.filterMode = (oldConfig['filterMode'] as string) ?? FilterMode.BLACKLIST;
-      appConfig.filteredBundles = (oldConfig['filteredBundles'] as string[]) ?? [];
-      appConfig.includeTitle = (oldConfig['includeTitle'] as boolean) ?? true;
-      appConfig.includeAppName = (oldConfig['includeAppName'] as boolean) ?? true;
       appConfig.saveHistory = (oldConfig['saveHistory'] as boolean) ?? true;
       appConfig.maxHistoryCount = (oldConfig['maxHistoryCount'] as number) ?? AppConstants.DEFAULT_MAX_HISTORY;
       appConfig.themeMode = (oldConfig['themeMode'] as string) ?? ThemeMode.SYSTEM;
       appConfig.btAddress = (oldConfig['btAddress'] as string) ?? '';
       appConfig.welcomeShown = true;
-
-      const rawMap = oldConfig['bundleNameMap'];
-      if (Array.isArray(rawMap)) {
-        const entries = rawMap as string[][];
-        for (let i = 0; i < entries.length; i++) {
-          const entry = entries[i];
-          if (entry.length === 2) {
-            appConfig.bundleNameMap.set(entry[0], entry[1]);
-          }
-        }
-      }
 
       const server = new PushServer();
       server.id = PushServer.generateId();

@@ -1,14 +1,8 @@
-import { AppConstants, FilterMode, ThemeMode } from '../utils/Constants';
+import { AppConstants, ThemeMode } from '../utils/Constants';
 import { Logger } from '../utils/Logger';
 
 @ObservedV2
 export class AppConfig {
-  @Trace filterMode: string = FilterMode.BLACKLIST;
-  @Trace filteredBundles: string[] = [];
-  @Trace filteredAppNames: string[] = [];
-  @Trace bundleNameMap: Map<string, string> = new Map();
-  @Trace includeTitle: boolean = true;
-  @Trace includeAppName: boolean = true;
   @Trace saveHistory: boolean = true;
   @Trace maxHistoryCount: number = AppConstants.DEFAULT_MAX_HISTORY;
   @Trace themeMode: string = ThemeMode.SYSTEM;
@@ -25,12 +19,7 @@ export class AppConfig {
   @Trace welcomeShown: boolean = false;
 
   toJson(): string {
-    const mapEntries: string[][] = [];
-    this.bundleNameMap.forEach((value: string, key: string) => {
-      mapEntries.push([key, value]);
-    });
-    const bundleNameMapJson = JSON.stringify(mapEntries);
-    return `{"filterMode":${JSON.stringify(this.filterMode)},"filteredBundles":${JSON.stringify(this.filteredBundles)},"filteredAppNames":${JSON.stringify(this.filteredAppNames)},"bundleNameMap":${bundleNameMapJson},"includeTitle":${this.includeTitle},"includeAppName":${this.includeAppName},"saveHistory":${this.saveHistory},"maxHistoryCount":${this.maxHistoryCount},"themeMode":${JSON.stringify(this.themeMode)},"immersiveMaterial":${this.immersiveMaterial},"btAddress":${JSON.stringify(this.btAddress)},"forwardingEnabled":${this.forwardingEnabled},"callForwardEnabled":${this.callForwardEnabled},"callNumberEnabled":${this.callNumberEnabled},"smsCodeOnlyEnabled":${this.smsCodeOnlyEnabled},"logEnabled":${this.logEnabled},"welcomeShown":${this.welcomeShown}}`;
+    return `{"saveHistory":${this.saveHistory},"maxHistoryCount":${this.maxHistoryCount},"themeMode":${JSON.stringify(this.themeMode)},"immersiveMaterial":${this.immersiveMaterial},"btAddress":${JSON.stringify(this.btAddress)},"forwardingEnabled":${this.forwardingEnabled},"callForwardEnabled":${this.callForwardEnabled},"callNumberEnabled":${this.callNumberEnabled},"smsCodeOnlyEnabled":${this.smsCodeOnlyEnabled},"logEnabled":${this.logEnabled},"welcomeShown":${this.welcomeShown}}`;
   }
 
   /**
@@ -41,22 +30,6 @@ export class AppConfig {
     try {
       const obj = JSON.parse(jsonStr) as AppConfig;
       const config = new AppConfig();
-      config.filterMode = obj.filterMode ?? config.filterMode;
-      config.filteredBundles = obj.filteredBundles ?? config.filteredBundles;
-      config.filteredAppNames = obj.filteredAppNames ?? config.filteredAppNames;
-      const rawMap = obj.bundleNameMap;
-      if (rawMap) {
-        if (Array.isArray(rawMap)) {
-          const entries = rawMap as string[][];
-          for (const entry of entries) {
-            if (entry.length === 2) {
-              config.bundleNameMap.set(entry[0], entry[1]);
-            }
-          }
-        }
-      }
-      config.includeTitle = obj.includeTitle ?? config.includeTitle;
-      config.includeAppName = obj.includeAppName ?? config.includeAppName;
       config.saveHistory = obj.saveHistory ?? config.saveHistory;
       config.maxHistoryCount = obj.maxHistoryCount ?? config.maxHistoryCount;
       config.themeMode = obj.themeMode ?? config.themeMode;

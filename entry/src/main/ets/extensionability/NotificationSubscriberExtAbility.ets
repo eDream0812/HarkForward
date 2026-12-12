@@ -16,7 +16,8 @@ import { OfflineQueueManager } from '../utils/OfflineQueueManager';
 import { CallForwardUtil } from '../utils/CallForwardUtil';
 import { KeepAliveWorkUtil } from '../utils/KeepAliveWorkUtil';
 import { Logger } from '../utils/Logger';
-import { AppConstants, RecordStatus, FilterMode } from '../utils/Constants';
+import { ForwardRuleMatcher, ForwardRuleInput, ForwardRuleMatchResult } from '../utils/ForwardRuleMatcher';
+import { AppConstants, RecordStatus } from '../utils/Constants';
 
 export default class NotificationSubscriberExtAbility extends NotificationSubscriberExtensionAbility {
 
@@ -96,8 +97,8 @@ export default class NotificationSubscriberExtAbility extends NotificationSubscr
       const appConfig = await PreferencesUtil.getAppConfig(context);
       // 运行日志：每次处理通知时按最新配置同步开关（设置页改开关后扩展进程立即可见）
       Logger.setFileEnabled(appConfig.logEnabled);
-      const learnedMap = await PreferencesUtil.getLearnedNameMap(context);
       const servers = await PreferencesUtil.getPushServers(context);
+      const rules = await PreferencesUtil.getForwardRules(context);
       const enabledServers: PushServer[] = [];
       for (let i = 0; i < servers.length; i++) {
         if (servers[i].isUsable()) {
@@ -132,54 +133,63 @@ export default class NotificationSubscriberExtAbility extends NotificationSubscr
       record.hashCode = extracted.hashCode;
       record.receiveTime = Date.now();
 
-      const filterResult = this.checkFilter(appConfig, extracted.bundleName, extracted.appName, learnedMap);
-      if (filterResult.learnName.length > 0) {
-        learnedMap.set(filterResult.learnName, extracted.bundleName);
-        await PreferencesUtil.saveLearnedNameMap(learnedMap, context);
-        Logger.info(`Learned bundle for name filter entry: ${filterResult.learnName} -> ${extracted.bundleName}`);
-      }
-      if (filterResult.filtered) {
+      // 自身应用过滤（防止循环转发）：与规则无关，始终最先执行
+      if (extracted.bundleName === AppConstants.APP_BUNDLE_NAME) {
         record.status = RecordStatus.FILTERED;
         record.isFiltered = true;
-        record.filterReason = filterResult.reason;
-        Logger.info(`Notification filtered: ${filterResult.reason}`);
+        record.filterReason = '过滤自身应用通知（防止循环）';
+        Logger.info('Notification filtered: self bundle');
         if (appConfig.saveHistory) {
           await NotificationHistoryManager.addRecord(record, appConfig.maxHistoryCount, context);
         }
         return;
       }
 
-      // 服务器级关键词过滤（逐服务器独立判定）：开启过滤且配置了关键词的服务器按
-      // 白名单判定，命中才转发；未开启过滤（或没填词）的服务器转发所有通知，
-      // 不受其他服务器是否命中影响。开关开启但没填词按未开启处理（防呆）。
-      // 所有开启过滤的服务器都未命中且没有未过滤的服务器时才整体 FILTERED。
-      // 与上方应用级过滤叠加生效（先应用级后服务器级）。
-      const eligibleServers: PushServer[] = [];
-      for (let i = 0; i < enabledServers.length; i++) {
-        const s: PushServer = enabledServers[i];
-        const hasFilter: boolean = s.keywordFilterEnabled && s.keywordFilter.trim().length > 0;
-        if (!hasFilter || this.keywordHit(s, extracted.title, extracted.body, extracted.additionalText)) {
-          eligibleServers.push(s);
-        }
-      }
-      if (eligibleServers.length === 0) {
+      const ruleInput = new ForwardRuleInput();
+      ruleInput.bundleName = extracted.bundleName;
+      ruleInput.appName = extracted.appName;
+      ruleInput.title = extracted.title;
+      ruleInput.body = extracted.body;
+      ruleInput.additionalText = extracted.additionalText;
+      const matchResult: ForwardRuleMatchResult =
+        ForwardRuleMatcher.match(rules, ruleInput, enabledServers);
+      if (!matchResult.matched) {
         record.status = RecordStatus.FILTERED;
         record.isFiltered = true;
-        record.filterReason = '所有服务器均未命中转发关键词';
-        Logger.info('Notification filtered: all servers missed keyword filter');
+        record.filterReason = matchResult.reason;
+        Logger.info(`Notification filtered: ${matchResult.reason}`);
         if (appConfig.saveHistory) {
           await NotificationHistoryManager.addRecord(record, appConfig.maxHistoryCount, context);
         }
         return;
       }
+
+      const eligibleServers: PushServer[] = [];
+      for (let i = 0; i < enabledServers.length; i++) {
+        if (matchResult.targetServerIds.indexOf(enabledServers[i].id) >= 0) {
+          eligibleServers.push(enabledServers[i]);
+        }
+      }
+      if (eligibleServers.length === 0) {
+        record.status = RecordStatus.FILTERED;
+        record.isFiltered = true;
+        record.filterReason = '命中的规则未指定可用服务器';
+        Logger.info('Notification filtered: no usable target servers');
+        if (appConfig.saveHistory) {
+          await NotificationHistoryManager.addRecord(record, appConfig.maxHistoryCount, context);
+        }
+        return;
+      }
+
+      Logger.info(`Rule match: rules=${matchResult.matchedRuleNames.join(',')}, targets=${eligibleServers.length}`);
 
       record.status = RecordStatus.PENDING;
       if (appConfig.saveHistory) {
         await NotificationHistoryManager.addRecord(record, appConfig.maxHistoryCount, context);
       }
 
-      const barkTitle = appConfig.includeTitle ? extracted.title : '';
-      const barkBody = this.buildBody(extracted, appConfig);
+      const barkTitle = extracted.title;
+      const barkBody = this.buildBody(extracted);
 
       // ==================== write-ahead：先落盘登记，再发送 ====================
       // 锁屏=后台时网络资源约 2 秒后就被冻结、进程默认只有 6~12 秒运行时间，
@@ -205,7 +215,7 @@ export default class NotificationSubscriberExtAbility extends NotificationSubscr
       const sendTasks: Promise<BarkSendResult>[] = [];
       for (let i = 0; i < eligibleServers.length; i++) {
         const server = eligibleServers[i];
-        sendTasks.push(BarkSender.send(server, appConfig, barkTitle, barkBody, extracted.appName));
+        sendTasks.push(BarkSender.send(server, barkTitle, barkBody, extracted.appName));
       }
       const sendResults: BarkSendResult[] = await Promise.all(sendTasks);
 
@@ -428,78 +438,11 @@ export default class NotificationSubscriberExtAbility extends NotificationSubscr
     return true;
   }
 
-  /**
-   * 服务器级关键词白名单：开关开启且填了关键词时，
-   * 标题/内容/附加文本（拼接后小写比较）包含任一关键词才放行。
-   * 开关关闭或关键词为空 → 不过滤。多个关键词用中英文逗号分隔。
-   */
-  private keywordHit(server: PushServer, title: string, body: string, additionalText: string): boolean {
-    if (!server.keywordFilterEnabled) {
-      return true;
-    }
-    const raw: string = server.keywordFilter.trim();
-    if (raw.length === 0) {
-      return true;
-    }
-    const segments: string[] = raw.split(/[,，]/);
-    const haystack: string = `${title}\n${body}\n${additionalText}`.toLowerCase();
-    for (let i = 0; i < segments.length; i++) {
-      const kw: string = segments[i].trim().toLowerCase();
-      if (kw.length > 0 && haystack.indexOf(kw) >= 0) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  private checkFilter(appConfig: AppConfig, bundleName: string, appName: string, learnedMap: Map<string, string>): FilterResult {
-    const result = new FilterResult();
-
-    if (bundleName === AppConstants.APP_BUNDLE_NAME) {
-      result.filtered = true;
-      result.reason = '过滤自身应用通知（防止循环）';
-      return result;
-    }
-
-    // 包名优先：名称条目学习到的包名立即并入包名匹配集合（应用改名/切换语言后仍可命中）
-    const effectiveBundles: string[] = [...appConfig.filteredBundles];
-    for (let i = 0; i < appConfig.filteredAppNames.length; i++) {
-      const learnedBundle = learnedMap.get(appConfig.filteredAppNames[i]);
-      if (learnedBundle && !effectiveBundles.includes(learnedBundle)) {
-        effectiveBundles.push(learnedBundle);
-      }
-    }
-
-    // 名称命中且包名尚未学习/已变化时，标记学习（由调用方持久化）；与过滤判定相互独立
-    if (appName && appConfig.filteredAppNames.includes(appName) && learnedMap.get(appName) !== bundleName) {
-      result.learnName = appName;
-    }
-
-    const nameMatched = appName.length > 0 && appConfig.filteredAppNames.includes(appName);
-    const hasEntries = effectiveBundles.length > 0 || appConfig.filteredAppNames.length > 0;
-
-    if (appConfig.filterMode === FilterMode.WHITELIST) {
-      if (hasEntries && !effectiveBundles.includes(bundleName) && !nameMatched) {
-        result.filtered = true;
-        result.reason = `应用 ${bundleName} 不在白名单中`;
-      }
-    } else if (appConfig.filterMode === FilterMode.BLACKLIST) {
-      if (effectiveBundles.includes(bundleName)) {
-        result.filtered = true;
-        result.reason = `应用 ${bundleName} 在黑名单中`;
-      } else if (nameMatched) {
-        result.filtered = true;
-        result.reason = `应用 ${appName} 在黑名单中（按应用名称匹配）`;
-      }
-    }
-
-    return result;
-  }
-
-  private buildBody(extracted: NotificationExtracted, appConfig: AppConfig): string {
+  /** 固定内容策略：正文始终附带附加文本（通知内容配置已移除） */
+  private buildBody(extracted: NotificationExtracted): string {
     let body = extracted.body;
 
-    if (extracted.additionalText && appConfig.includeTitle) {
+    if (extracted.additionalText && extracted.additionalText.length > 0) {
       body = `${body}\n${extracted.additionalText}`;
     }
 
@@ -514,10 +457,4 @@ class NotificationExtracted {
   body: string = '';
   additionalText: string = '';
   hashCode: string = '';
-}
-
-class FilterResult {
-  filtered: boolean = false;
-  reason: string = '';
-  learnName: string = '';
 }

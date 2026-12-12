@@ -1,14 +1,13 @@
 import { common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { NotificationRecord } from '../models/NotificationRecord';
-import { AppConfig } from '../models/AppConfig';
 import { NotificationHistoryManager } from '../utils/NotificationHistoryManager';
 import { PreferencesUtil } from '../utils/PreferencesUtil';
 import { Logger } from '../utils/Logger';
 import { LayoutUtil } from '../utils/LayoutUtil';
 import { UiUtils, MaterialConfig } from '../utils/UiUtils';
-import { FILTER_INDEX_ALL, FILTER_INDEX_SUCCESS, FILTER_INDEX_FAILED, FILTER_INDEX_FILTERED, filterModeLabel } from '../utils/Labels';
-import { RecordStatus, FilterMode } from '../utils/Constants';
+import { FILTER_INDEX_ALL, FILTER_INDEX_SUCCESS, FILTER_INDEX_FAILED, FILTER_INDEX_FILTERED } from '../utils/Labels';
+import { RecordStatus } from '../utils/Constants';
 
 @ComponentV2
 export struct HistoryTab {
@@ -21,9 +20,6 @@ export struct HistoryTab {
   @Local selectedRecord: NotificationRecord | null = null;
   @Local showDetail: boolean = false;
   @Local isRefreshing: boolean = false;
-  @Local appConfig: AppConfig = new AppConfig();
-  @Local _filterBundles: string[] = [];
-  @Local _filterMode: string = FilterMode.BLACKLIST;
   @Local pullOffset: number = 0;
   @Local filteredRecords: NotificationRecord[] = [];
 
@@ -36,7 +32,6 @@ export struct HistoryTab {
   aboutToAppear(): void {
     this.context = this.getUIContext().getHostContext() as common.UIAbilityContext;
     this.loadData();
-    this.loadConfig();
     this.registerHistoryListener();
   }
 
@@ -48,7 +43,6 @@ export struct HistoryTab {
   onIsActiveChange(): void {
     if (this.isActive) {
       this.loadData();
-      this.loadConfig();
     }
   }
 
@@ -60,11 +54,6 @@ export struct HistoryTab {
   @Monitor('filterIndex')
   onFilterIndexChange(): void {
     this.updateFilteredRecords();
-  }
-
-  private async loadConfig(): Promise<void> {
-    this.appConfig = await PreferencesUtil.getAppConfig(this.context!);
-    this.syncFilterState();
   }
 
   private async reloadFromDisk(): Promise<void> {
@@ -161,46 +150,7 @@ export struct HistoryTab {
 
   private showRecordDetail(record: NotificationRecord): void {
     this.selectedRecord = record;
-    this.loadConfig();
     this.showDetail = true;
-  }
-
-  private syncFilterState(): void {
-    this._filterBundles = [...this.appConfig.filteredBundles];
-    this._filterMode = this.appConfig.filterMode;
-  }
-
-  private isBundleInFilter(bundle: string): boolean {
-    return this._filterBundles.includes(bundle);
-  }
-
-  private getFilterButtonText(bundle: string): string {
-    const listName = filterModeLabel(this._filterMode);
-    if (this.isBundleInFilter(bundle)) {
-      return `从${listName}移除`;
-    }
-    return `添加到${listName}`;
-  }
-
-  private async toggleFilterBundle(bundle: string): Promise<void> {
-    const wasInList = this.appConfig.filteredBundles.includes(bundle);
-    const listName = this.appConfig.filterMode === FilterMode.BLACKLIST ? '黑名单' : '白名单';
-    const idx = this.appConfig.filteredBundles.indexOf(bundle);
-    if (idx >= 0) {
-      this.appConfig.filteredBundles.splice(idx, 1);
-      this.appConfig.filteredBundles = [...this.appConfig.filteredBundles];
-      this.appConfig.bundleNameMap.delete(bundle);
-    } else {
-      this.appConfig.filteredBundles.push(bundle);
-      if (!this.appConfig.bundleNameMap.has(bundle) && this.selectedRecord) {
-        const label = this.selectedRecord.appName || bundle;
-        this.appConfig.bundleNameMap.set(bundle, label);
-      }
-    }
-    await PreferencesUtil.saveAppConfig(this.appConfig, this.context!);
-    this.appConfig = await PreferencesUtil.getAppConfig(this.context!);
-    this.syncFilterState();
-    this.showToast(wasInList ? `已从${listName}移除` : `已添加到${listName}`);
   }
 
   private appNameMaxWidth(): number {
@@ -396,7 +346,7 @@ export struct HistoryTab {
           Column() {
             this.DetailRow('状态', UiUtils.statusText(this.selectedRecord.status), UiUtils.statusColor(this.selectedRecord.status))
             this.DetailRow('来源应用', this.selectedRecord.appName || '未知', $r('app.color.text_primary'))
-            this.DetailRowWithAction('应用包名', this.selectedRecord.bundleName || '-', $r('app.color.text_secondary'))
+            this.DetailRow('应用包名', this.selectedRecord.bundleName || '-', $r('app.color.text_secondary'))
             this.DetailRow('通知标题', this.selectedRecord.title || '-', $r('app.color.text_primary'))
             this.DetailRowMultiLine('通知内容', this.selectedRecord.body || '-', $r('app.color.text_primary'))
 
@@ -476,32 +426,4 @@ export struct HistoryTab {
     .alignItems(VerticalAlign.Top)
   }
 
-  @Builder
-  DetailRowWithAction(label: string, value: string, valueColor: ResourceColor): void {
-    Row() {
-      Text(label)
-        .fontSize(13)
-        .fontColor($r('app.color.text_tertiary'))
-        .constraintSize({ minWidth: 72 })
-      Text(value)
-        .fontSize(14)
-        .fontColor(valueColor)
-        .layoutWeight(1)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-      Button(this.getFilterButtonText(value))
-        .fontSize(11)
-        .height(28)
-        .margin({ left: 8 })
-        .buttonStyle(ButtonStyleMode.NORMAL)
-        .backgroundColor(this.isBundleInFilter(value) ? $r('app.color.danger') : $r('app.color.primary'))
-        .fontColor(Color.White)
-        .onClick(() => {
-          this.toggleFilterBundle(value);
-        })
-    }
-    .width('100%')
-    .margin({ top: 8, bottom: 8 })
-    .alignItems(VerticalAlign.Center)
-  }
 }

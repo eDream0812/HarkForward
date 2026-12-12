@@ -1,0 +1,140 @@
+import { Logger } from '../utils/Logger';
+
+/**
+ * 规则匹配字段字面值的唯一真相。
+ *
+ * 字段名直接对应通知抽取结果，匹配引擎按 switch 取值，禁止动态属性访问。
+ */
+export class RuleField {
+  static readonly APP_NAME: string = 'appName';
+  static readonly BUNDLE_NAME: string = 'bundleName';
+  static readonly TITLE: string = 'title';
+  static readonly BODY: string = 'body';
+  static readonly ADDITIONAL_TEXT: string = 'additionalText';
+}
+
+/** 规则匹配方式字面值的唯一真相（与界面下拉选项顺序解耦） */
+export class RuleMatchMode {
+  static readonly CONTAINS: string = 'contains';
+  static readonly NOT_CONTAINS: string = 'notContains';
+  static readonly EQUALS: string = 'equals';
+  static readonly NOT_EQUALS: string = 'notEquals';
+  static readonly STARTS_WITH: string = 'startsWith';
+  static readonly ENDS_WITH: string = 'endsWith';
+  static readonly REGEX: string = 'regex';
+}
+
+/** 规则内多条件的组合方式 */
+export class RuleCombineMode {
+  static readonly ALL: string = 'all';
+  static readonly ANY: string = 'any';
+}
+
+/**
+ * 单条匹配条件。
+ *
+ * id 仅用于 ForEach 键：删除中间条件后避免输入框与数据错绑。
+ */
+@ObservedV2
+export class RuleCondition {
+  @Trace id: string = '';
+  @Trace field: string = RuleField.BODY;
+  @Trace mode: string = RuleMatchMode.CONTAINS;
+  @Trace value: string = '';
+
+  constructor() {
+    this.id = RuleCondition.generateId();
+  }
+
+  static generateId(): string {
+    return `cond_${Date.now()}_${Math.floor(Math.random() * 100000)}`;
+  }
+
+  toJson(): string {
+    return `{"id":${JSON.stringify(this.id)},"field":${JSON.stringify(this.field)},` +
+      `"mode":${JSON.stringify(this.mode)},"value":${JSON.stringify(this.value)}}`;
+  }
+
+  static fromJson(jsonStr: string): RuleCondition {
+    try {
+      const obj = JSON.parse(jsonStr) as Record<string, Object>;
+      const condition = new RuleCondition();
+      condition.id = (obj['id'] as string) ?? condition.id;
+      condition.field = (obj['field'] as string) ?? condition.field;
+      condition.mode = (obj['mode'] as string) ?? condition.mode;
+      condition.value = (obj['value'] as string) ?? condition.value;
+      return condition;
+    } catch (e) {
+      Logger.error('RuleCondition.fromJson 解析失败，返回默认条件', e);
+      return new RuleCondition();
+    }
+  }
+}
+
+/**
+ * 通知转发规则。
+ *
+ * 目标服务器支持两种模式：
+ * - targetAllServers=true：跟随当前全部可用服务器（新增服务器自动生效）；
+ * - targetAllServers=false：只发给 targetServerIds 中仍可用的服务器。
+ */
+@ObservedV2
+export class ForwardRule {
+  @Trace id: string = '';
+  @Trace name: string = '';
+  @Trace enabled: boolean = true;
+  @Trace combineMode: string = RuleCombineMode.ALL;
+  @Trace conditions: RuleCondition[] = [];
+  @Trace targetAllServers: boolean = false;
+  @Trace targetServerIds: string[] = [];
+
+  constructor() {
+    this.id = ForwardRule.generateId();
+  }
+
+  static generateId(): string {
+    return `rule_${Date.now()}_${Math.floor(Math.random() * 100000)}`;
+  }
+
+  toJson(): string {
+    const conditionJsons: string[] = [];
+    for (let i = 0; i < this.conditions.length; i++) {
+      conditionJsons.push(this.conditions[i].toJson());
+    }
+    return `{"id":${JSON.stringify(this.id)},"name":${JSON.stringify(this.name)},` +
+      `"enabled":${this.enabled},"combineMode":${JSON.stringify(this.combineMode)},` +
+      `"conditions":[${conditionJsons.join(',')}],` +
+      `"targetAllServers":${this.targetAllServers},` +
+      `"targetServerIds":${JSON.stringify(this.targetServerIds)}}`;
+  }
+
+  static fromJson(jsonStr: string): ForwardRule {
+    try {
+      const obj = JSON.parse(jsonStr) as Record<string, Object>;
+      const rule = new ForwardRule();
+      rule.id = (obj['id'] as string) ?? rule.id;
+      rule.name = (obj['name'] as string) ?? rule.name;
+      rule.enabled = (obj['enabled'] as boolean) ?? rule.enabled;
+      rule.combineMode = (obj['combineMode'] as string) ?? rule.combineMode;
+      rule.targetAllServers = (obj['targetAllServers'] as boolean) ?? rule.targetAllServers;
+      rule.targetServerIds = (obj['targetServerIds'] as string[]) ?? rule.targetServerIds;
+
+      const rawConditions = obj['conditions'] as Object[] | undefined;
+      if (rawConditions && Array.isArray(rawConditions)) {
+        const conditions: RuleCondition[] = [];
+        for (let i = 0; i < rawConditions.length; i++) {
+          conditions.push(RuleCondition.fromJson(JSON.stringify(rawConditions[i])));
+        }
+        rule.conditions = conditions;
+      }
+      return rule;
+    } catch (e) {
+      Logger.error('ForwardRule.fromJson 解析失败，返回空规则', e);
+      return new ForwardRule();
+    }
+  }
+
+  clone(): ForwardRule {
+    return ForwardRule.fromJson(this.toJson());
+  }
+}

@@ -3,6 +3,7 @@ import { ItemRestriction, LengthMetrics, SegmentButton, SegmentButtonOptions, Se
 import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { StatusTab } from '../tabs/StatusTab';
+import { ForwardTab } from '../tabs/ForwardTab';
 import { HistoryTab } from '../tabs/HistoryTab';
 import { SettingsTab } from '../tabs/SettingsTab';
 import { PreferencesUtil } from '../utils/PreferencesUtil';
@@ -151,8 +152,8 @@ struct IndexPage {
   @Local resetRequested: boolean = false;
   @Local refreshTrigger: number = 0;
   @Local isForwarding: boolean = false;
-  @Local tabOpacities: number[] = [1, 0, 0];
-  @Local tabScales: number[] = [1, 0.96, 0.96];
+  @Local tabOpacities: number[] = [1, 0, 0, 0];
+  @Local tabScales: number[] = [1, 0.96, 0.96, 0.96];
   @Local filterIndex: number = 0;
   @Local historyContentOpacity: number = 1;
   @Local currentBreakpoint: string = 'sm';
@@ -163,6 +164,7 @@ struct IndexPage {
   @Local tabBarBgColor: ResourceColor = Color.Transparent.toString();
   private tabsController: HdsTabsController = new HdsTabsController();
   private scroller0: Scroller = new Scroller();
+  private forwardScroller: Scroller = new Scroller();
   private scroller1: Scroller = new Scroller();
   private scroller2: Scroller = new Scroller();
   private screenDensity: number = 1;
@@ -177,7 +179,7 @@ struct IndexPage {
     maskColor: '#66000000'
   };
 
-  private readonly tabTitles: string[] = ['HarkForward', '转发历史', '设置'];
+  private readonly tabTitles: string[] = ['HarkForward', '转发规则', '转发历史', '设置'];
 
   aboutToAppear(): void {
     try {
@@ -248,7 +250,8 @@ struct IndexPage {
 
   private activeScrollers(): Scroller[] {
     if (this.currentTab === 0) return [this.scroller0];
-    if (this.currentTab === 1) return [this.scroller1];
+    if (this.currentTab === 1) return [this.forwardScroller];
+    if (this.currentTab === 2) return [this.scroller1];
     return [this.scroller2];
   }
 
@@ -366,7 +369,7 @@ struct IndexPage {
 
   @Builder
   filterBottomBuilder(): void {
-    if (this.currentTab === 1) {
+    if (this.currentTab === 2) {
       SegmentFilterBar({
         filterIndex: this.filterIndex,
         onFilterChange: (index: number) => {
@@ -386,7 +389,7 @@ struct IndexPage {
    */
   private titleBarOptions(): HdsNavigationTitleBarOptions {
     const menu: HdsNavigationMenuContentOptions = {
-      value: this.currentTab === 1 ? [{
+      value: this.currentTab === 2 ? [{
         content: {
           icon: $r('sys.symbol.trash'),
           type: IconStyleMode.NORMAL,
@@ -396,7 +399,7 @@ struct IndexPage {
             this.clearRequested = !this.clearRequested;
           }
         }
-      }] : this.currentTab === 2 ? [{
+      }] : this.currentTab === 3 ? [{
         content: {
           icon: $r('sys.symbol.arrow_clockwise'),
           type: IconStyleMode.NORMAL,
@@ -414,7 +417,7 @@ struct IndexPage {
       menu: menu
     };
     // 历史页才挂筛选栏槽位；其余 Tab 不占这 48vp，标题栏随之变矮
-    if (this.currentTab === 1) {
+    if (this.currentTab === 2) {
       content.bottomBuilder = {
         builder: (): void => this.filterBottomBuilder(),
         height: LayoutUtil.BOTTOM_BUILDER_HEIGHT,
@@ -465,22 +468,31 @@ struct IndexPage {
         .scale({ x: this.tabScales[0], y: this.tabScales[0] })
 
         TabContent() {
-          HistoryTab({ isActive: this.currentTab === 1, clearRequested: this.clearRequested, scroller: this.scroller1, filterIndex: this.filterIndex, contentOpacity: this.historyContentOpacity, breakpoint: this.currentBreakpoint })
+          ForwardTab({ isActive: this.currentTab === 1, scroller: this.forwardScroller, breakpoint: this.currentBreakpoint })
         }
-        .tabBar(BottomTabBarStyle.of($r('app.media.ic_history'), '历史')
+        .tabBar(BottomTabBarStyle.of($r('app.media.ic_forward'), '转发')
           .labelStyle({ selectedColor: $r('app.color.primary'), unselectedColor: $r('app.color.tab_icon_inactive') })
           .iconStyle({ selectedColor: $r('app.color.primary'), unselectedColor: $r('app.color.tab_icon_inactive') }))
         .opacity(this.tabOpacities[1])
         .scale({ x: this.tabScales[1], y: this.tabScales[1] })
 
         TabContent() {
-          SettingsTab({ isActive: this.currentTab === 2, scroller: this.scroller2, breakpoint: this.currentBreakpoint, resetRequested: this.resetRequested, isForwarding: this.isForwarding })
+          HistoryTab({ isActive: this.currentTab === 2, clearRequested: this.clearRequested, scroller: this.scroller1, filterIndex: this.filterIndex, contentOpacity: this.historyContentOpacity, breakpoint: this.currentBreakpoint })
         }
-        .tabBar(BottomTabBarStyle.of($r('app.media.ic_settings'), '设置')
+        .tabBar(BottomTabBarStyle.of($r('app.media.ic_history'), '历史')
           .labelStyle({ selectedColor: $r('app.color.primary'), unselectedColor: $r('app.color.tab_icon_inactive') })
           .iconStyle({ selectedColor: $r('app.color.primary'), unselectedColor: $r('app.color.tab_icon_inactive') }))
         .opacity(this.tabOpacities[2])
         .scale({ x: this.tabScales[2], y: this.tabScales[2] })
+
+        TabContent() {
+          SettingsTab({ isActive: this.currentTab === 3, scroller: this.scroller2, breakpoint: this.currentBreakpoint, resetRequested: this.resetRequested, isForwarding: this.isForwarding })
+        }
+        .tabBar(BottomTabBarStyle.of($r('app.media.ic_settings'), '设置')
+          .labelStyle({ selectedColor: $r('app.color.primary'), unselectedColor: $r('app.color.tab_icon_inactive') })
+          .iconStyle({ selectedColor: $r('app.color.primary'), unselectedColor: $r('app.color.tab_icon_inactive') }))
+        .opacity(this.tabOpacities[3])
+        .scale({ x: this.tabScales[3], y: this.tabScales[3] })
       }
       .barOverlap(true)
       .scrollable(false)

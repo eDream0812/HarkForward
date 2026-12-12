@@ -5,8 +5,8 @@ import { commentManager } from '@kit.AppGalleryKit';
 import { AppConfig } from '../models/AppConfig';
 import { PushServer } from '../models/PushServer';
 import { ServerSheet } from '../components/ServerSheet';
-import { FilterMode, ThemeMode } from '../utils/Constants';
-import { UiUtils, MaterialConfig } from '../utils/UiUtils';
+import { ThemeMode } from '../utils/Constants';
+import { UiUtils } from '../utils/UiUtils';
 import { ControlMaterialModifier, MenuMaterialModifier } from '../components/MaterialModifier';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { util } from '@kit.ArkTS';
@@ -14,13 +14,12 @@ import { PreferencesUtil } from '../utils/PreferencesUtil';
 import { BarkSender } from '../utils/BarkSender';
 import { Logger } from '../utils/Logger';
 import { BluetoothUtil } from '../utils/BluetoothUtil';
-import { AppListUtil } from '../utils/AppListUtil';
 import { LayoutUtil } from '../utils/LayoutUtil';
 import { CallForwardUtil } from '../utils/CallForwardUtil';
 import { ServerStore } from '../utils/ServerStore';
 import { AssetKeyStore } from '../utils/AssetKeyStore';
 import { serverTypeDisplayName, serverTypeBadgeColor } from '../utils/ServerTypes';
-import { FILTER_MODE_OPTIONS, THEME_OPTIONS, MATERIAL_OPTIONS } from '../utils/Labels';
+import { THEME_OPTIONS, MATERIAL_OPTIONS } from '../utils/Labels';
 import { OPEN_SOURCE_URL } from '../utils/AboutLinks';
 import { GlassCardModifier } from '../utils/CardStyles';
 
@@ -36,7 +35,6 @@ export struct SettingsTab {
   @Local servers: PushServer[] = [];
   @Local isTesting: boolean = false;
   @Local testResult: string = '';
-  @Local filterBundleInput: string = '';
   /**
    * 「最大历史记录数」输入框自己的内容。
    *
@@ -46,11 +44,9 @@ export struct SettingsTab {
    * 输入框内容只由用户输入驱动，解析出的数字再单向落进 appConfig。
    */
   @Local maxHistoryInput: string = '';
-  @Local selectedFilterMode: number = 0;
   @Local selectedTheme: number = 0;
   @Local selectedMaterial: number = 0;
   @Local materialUnsupported: boolean = false;
-  @Local showFilterList: boolean = false;
   @Local showServerSheet: boolean = false;
   @Local appVersion: string = '';
   @Local editingServer: PushServer | null = null;
@@ -101,12 +97,10 @@ export struct SettingsTab {
   private async loadConfig(): Promise<void> {
     this.isLoading = true;
     this.appConfig = await PreferencesUtil.getAppConfig(this.context!);
-    await PreferencesUtil.consolidateLearnedNames(this.appConfig, this.context!);
     // 只在首次（输入框还是空的）用磁盘值初始化：用户已经敲过的内容不能被加载覆盖
     if (this.maxHistoryInput.length === 0) {
       this.maxHistoryInput = this.appConfig.maxHistoryCount.toString();
     }
-    this.selectedFilterMode = this.appConfig.filterMode === FilterMode.BLACKLIST ? 0 : 1;
     this.selectedTheme = this.themeToIndex(this.appConfig.themeMode);
     this.selectedMaterial = this.appConfig.immersiveMaterial ? 0 : 1;
     this.isLoading = false;
@@ -211,10 +205,8 @@ export struct SettingsTab {
     await this.serverStore.clear();
     this.appConfig = new AppConfig();
     this.maxHistoryInput = this.appConfig.maxHistoryCount.toString();
-    this.selectedFilterMode = 0;
     this.selectedTheme = 0;
     this.selectedMaterial = 0;
-    this.filterBundleInput = '';
     this.pendingSave = false;
     this.syncServers();
     this.applyColorMode(ThemeMode.SYSTEM);
@@ -242,7 +234,7 @@ export struct SettingsTab {
       let successCount = 0;
       let failMessages: string[] = [];
       for (let i = 0; i < enabledServers.length; i++) {
-        const result = await BarkSender.testConnection(enabledServers[i], this.appConfig);
+        const result = await BarkSender.testConnection(enabledServers[i]);
         if (result.success) {
           successCount++;
         } else {
@@ -262,56 +254,6 @@ export struct SettingsTab {
     } finally {
       this.isTesting = false;
     }
-  }
-
-  private async addFilterBundle(): Promise<void> {
-    const input = this.filterBundleInput.trim();
-    if (input.length === 0) {
-      this.showToast('请输入应用名称或包名');
-      return;
-    }
-    if (input.includes('.')) {
-      // 含“.”视为包名：与原逻辑一致，添加后解析显示名
-      if (this.appConfig.filteredBundles.includes(input)) {
-        this.showToast('该应用已在列表中');
-        return;
-      }
-      this.appConfig.filteredBundles.push(input);
-      if (!this.appConfig.bundleNameMap.has(input) && this.context) {
-        const label = await AppListUtil.resolveAppName(this.context!, input);
-        this.appConfig.bundleNameMap.set(input, label);
-      }
-    } else {
-      // 否则视为应用名称：暂不解析包名，转发通知命中时由扩展进程自动学习
-      if (this.appConfig.filteredAppNames.includes(input)) {
-        this.showToast('该应用名称已在列表中');
-        return;
-      }
-      this.appConfig.filteredAppNames.push(input);
-      this.appConfig.filteredAppNames = [...this.appConfig.filteredAppNames];
-    }
-    this.filterBundleInput = '';
-    this.showToast('已添加');
-    this.saveAppConfigOnly();
-  }
-
-  private removeFilterBundle(bundle: string): void {
-    const idx = this.appConfig.filteredBundles.indexOf(bundle);
-    if (idx >= 0) {
-      this.appConfig.filteredBundles.splice(idx, 1);
-      this.appConfig.filteredBundles = [...this.appConfig.filteredBundles];
-      this.appConfig.bundleNameMap.delete(bundle);
-    }
-    this.saveAppConfigOnly();
-  }
-
-  private removeFilterAppName(name: string): void {
-    const idx = this.appConfig.filteredAppNames.indexOf(name);
-    if (idx >= 0) {
-      this.appConfig.filteredAppNames.splice(idx, 1);
-      this.appConfig.filteredAppNames = [...this.appConfig.filteredAppNames];
-    }
-    this.saveAppConfigOnly();
   }
 
   private async requestBluetoothPermission(): Promise<boolean> {
@@ -595,10 +537,8 @@ export struct SettingsTab {
               this.ThemeSection()
               this.ServerSection()
               this.SubscribeSection()
-              this.ContentSection()
               this.CallForwardSection()
               this.LogSection()
-              this.FilterSection()
               this.HistorySection()
               this.ActionSection()
               this.AboutSection()
@@ -618,18 +558,6 @@ export struct SettingsTab {
       }
       .layoutWeight(1)
 
-      Column()
-        .width(0)
-        .height(0)
-        .bindSheet($$this.showFilterList, this.FilterListSheet(), {
-          detents: [SheetSize.MEDIUM],
-          showClose: true,
-          dragBar: false,
-          title: { title: `${this.appConfig.filterMode === FilterMode.BLACKLIST ? '黑' : '白'}名单应用`, subtitle: `共 ${this.appConfig.filteredBundles.length + this.appConfig.filteredAppNames.length} 个应用` },
-          systemMaterial: MaterialConfig.sheet(),
-          onDisappear: () => {}
-        })
-
       ServerSheet({
         locked: this.locked,
         breakpoint: this.breakpoint,
@@ -643,53 +571,6 @@ export struct SettingsTab {
     .height('100%')
     .backgroundColor($r('app.color.background'))
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-  }
-
-  @Builder
-  FilterListSheet(): void {
-    Column() {
-      if (this.appConfig.filteredBundles.length + this.appConfig.filteredAppNames.length > 0) {
-        Scroll() {
-          Column() {
-            ForEach(this.appConfig.filteredBundles, (bundle: string) => {
-              Row() {
-                Column() {
-                  Text(this.appConfig.bundleNameMap.get(bundle) ?? bundle)
-                    .fontSize(15).fontColor($r('app.color.text_primary')).fontWeight(FontWeight.Medium)
-                    .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-                  Text(bundle)
-                    .fontSize(12).fontColor($r('app.color.text_tertiary')).fontFamily('monospace')
-                    .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%').margin({ top: 2 })
-                }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-                Button('删除', { buttonStyle: ButtonStyleMode.NORMAL, role: ButtonRole.ERROR, controlSize: ControlSize.SMALL })
-                  .onClick(() => { this.removeFilterBundle(bundle); })
-              }.width('100%').alignItems(VerticalAlign.Center).padding({ top: 12, bottom: 12 })
-              Divider().color($r('app.color.divider')).strokeWidth(0.5)
-            }, (bundle: string) => bundle)
-            ForEach(this.appConfig.filteredAppNames, (name: string) => {
-              Row() {
-                // 按名称添加的条目：学习到包名前仅显示名称，学习后迁移为上方“名称+包名”样式
-                Text(name)
-                  .fontSize(15).fontColor($r('app.color.text_primary')).fontWeight(FontWeight.Medium)
-                  .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-                Button('删除', { buttonStyle: ButtonStyleMode.NORMAL, role: ButtonRole.ERROR, controlSize: ControlSize.SMALL })
-                  .onClick(() => { this.removeFilterAppName(name); })
-              }.width('100%').alignItems(VerticalAlign.Center).padding({ top: 12, bottom: 12 })
-              Divider().color($r('app.color.divider')).strokeWidth(0.5)
-            }, (name: string) => 'name:' + name)
-          }
-          .width('100%')
-        }
-        .layoutWeight(1)
-        .scrollBar(BarState.Auto)
-        .edgeEffect(EdgeEffect.Spring)
-        .align(Alignment.TopStart)
-      } else {
-        Column() {
-          Text('暂无应用').fontSize(15).fontColor($r('app.color.text_tertiary'))
-        }.layoutWeight(1).justifyContent(FlexAlign.Center)
-      }
-    }.padding({ left: 20, right: 20, top: 16, bottom: 16 }).height('100%')
   }
 
   @Builder
@@ -755,6 +636,8 @@ export struct SettingsTab {
   ServerSection(): void {
     Column() {
       this.SectionHeader('推送服务器')
+      Text('通知去向由「转发」页的规则决定，未命中规则的通知不会转发。')
+        .fontSize(12).fontColor($r('app.color.text_tertiary')).width('100%').margin({ bottom: 10 })
       if (this.servers.length > 0) {
         ForEach(this.servers, (server: PushServer) => {
           Column() {
@@ -913,29 +796,6 @@ export struct SettingsTab {
     .padding(16)
     .margin({ bottom: 12 })
     .attributeModifier(this.cardModifier)
-  }
-
-  @Builder
-  ContentSection(): void {
-    Column() {
-      this.SectionHeader('通知内容配置')
-      Row() {
-        Text('在标题中附加来源应用名').fontSize(14).fontColor($r('app.color.text_primary')).layoutWeight(1)
-        Toggle({ type: ToggleType.Switch, isOn: this.appConfig.includeAppName })
-          .onChange((isOn: boolean) => { this.appConfig.includeAppName = isOn; this.saveAppConfigOnly(); })
-          .enabled(!this.locked)
-          .attributeModifier(new ControlMaterialModifier())
-      }.width('100%')
-      Divider().color($r('app.color.divider')).margin({ top: 10, bottom: 10 })
-      Row() {
-        Text('转发通知标题').fontSize(14).fontColor($r('app.color.text_primary')).layoutWeight(1)
-        Toggle({ type: ToggleType.Switch, isOn: this.appConfig.includeTitle })
-          .onChange((isOn: boolean) => { this.appConfig.includeTitle = isOn; this.saveAppConfigOnly(); })
-          .enabled(!this.locked)
-          .attributeModifier(new ControlMaterialModifier())
-      }.width('100%')
-    }
-    .width('100%').padding(16).margin({ bottom: 12 }).attributeModifier(this.cardModifier)
   }
 
   @Builder
@@ -1101,47 +961,6 @@ export struct SettingsTab {
   private clearRunLog(): void {
     Logger.clearLogFile();
     this.showToast('已清空');
-  }
-
-  @Builder
-  FilterSection(): void {
-    Column() {
-      this.SectionHeader('应用过滤')
-      Row() {
-        Text('过滤模式').fontSize(14).fontColor($r('app.color.text_primary')).layoutWeight(1)
-        Select([
-          { value: FILTER_MODE_OPTIONS[0] },
-          { value: FILTER_MODE_OPTIONS[1] }
-        ])
-          .selected(this.selectedFilterMode)
-          .value(FILTER_MODE_OPTIONS[this.selectedFilterMode])
-          .onSelect((index: number) => { this.selectedFilterMode = index; this.appConfig.filterMode = index === 0 ? FilterMode.BLACKLIST : FilterMode.WHITELIST; this.saveAppConfigOnly(); })
-          .width(LayoutUtil.controlWidth(200, this.breakpoint)).height(38)
-          .enabled(!this.locked)
-          .attributeModifier(new MenuMaterialModifier())
-      }.width('100%')
-      Row() {
-        TextInput({ text: this.filterBundleInput, placeholder: '输入应用名称或包名' })
-          .layoutWeight(1).height(40).fontSize(14)
-          .backgroundColor($r('app.color.surface_variant')).borderRadius(10)
-          .enabled(!this.locked)
-          .onChange((value: string) => { this.filterBundleInput = value; })
-        Button('添加')
-          .type(ButtonType.Capsule).width(64).height(40).fontSize(14).fontWeight(FontWeight.Medium)
-          .backgroundColor($r('app.color.primary')).fontColor($r('app.color.on_primary')).margin({ left: 8 })
-          .enabled(!this.locked)
-          .onClick(() => { this.addFilterBundle(); })
-      }.width('100%').margin({ top: 12 })
-      Text('按应用名称添加后，转发通知命中时将自动学习其包名；包名匹配优先于应用名称')
-        .fontSize(12).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: 6 })
-      Button(`查看${this.appConfig.filterMode === FilterMode.BLACKLIST ? '黑' : '白'}名单应用 (${this.appConfig.filteredBundles.length + this.appConfig.filteredAppNames.length})`)
-        .type(ButtonType.Capsule).height(40).fontSize(14).fontWeight(FontWeight.Medium)
-        .backgroundColor($r('app.color.primary')).fontColor($r('app.color.on_primary'))
-        .width('100%').margin({ top: 12 })
-        .enabled(!this.locked)
-        .onClick(() => { this.showFilterList = true; })
-    }
-    .width('100%').padding(16).margin({ bottom: 12 }).attributeModifier(this.cardModifier)
   }
 
   @Builder

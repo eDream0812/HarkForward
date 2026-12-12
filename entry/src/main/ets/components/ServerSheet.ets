@@ -486,30 +486,6 @@ export struct ServerSheet {
             }
           }
 
-          FormSubHeading({ text: '转发条件' })
-          Row() {
-            Text('仅关键词命中时转发').fontSize(13).fontColor($r('app.color.text_tertiary')).layoutWeight(1)
-            Toggle({ type: ToggleType.Switch, isOn: this.draft.keywordFilterEnabled })
-              .onChange((isOn: boolean) => {
-                this.getUIContext().animateTo({ duration: 250, curve: Curve.EaseInOut }, (): void => {
-                  this.draft.keywordFilterEnabled = isOn;
-                });
-              })
-              .enabled(!this.locked)
-              .attributeModifier(new ControlMaterialModifier())
-          }.width('100%').height(44).alignItems(VerticalAlign.Center)
-          if (this.draft.keywordFilterEnabled) {
-            Column() {
-              FormField({
-                label: '关键词', placeholder: '如: 验证码,快递',
-                text: this.draft.keywordFilter, password: false, editable: !this.locked,
-                onChange: (value: string) => { this.draft.keywordFilter = value; }
-              })
-              FormHint({ text: '多个关键词用中/英文逗号分隔；不区分大小写，通知标题或内容命中任一关键词才会转发到配置了对应关键词的服务器；未开启本开关的服务器会转发所有通知' })
-            }
-            .width('100%')
-            .transition(TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: -16 })))
-          }
         }
         .width('100%')
         .padding({ left: 20, right: 20, top: 4, bottom: 16 })

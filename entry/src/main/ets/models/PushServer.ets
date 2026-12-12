@@ -60,10 +60,6 @@ export class PushServer {
   @Trace webhookResponse: string = '';
   /** 自定义请求头（JSON 对象字符串，如 {"Authorization":"Bearer token"}） */
   @Trace webhookHeaders: string = '';
-  /** 服务器级关键词白名单开关：开启后仅命中关键词的通知转发到本服务器 */
-  @Trace keywordFilterEnabled: boolean = false;
-  /** 关键词列表（中英文逗号分隔，任一命中即放行） */
-  @Trace keywordFilter: string = '';
   /** Bark 推送保活开关：开启后随推送发送 ttl（设备离线时消息保留时长） */
   @Trace ttlEnabled: boolean = false;
   /** 推送保活时长（分钟，字符串输入；发送时 ×60 转秒；非法值不发送） */
@@ -150,7 +146,7 @@ export class PushServer {
   }
 
   toJson(): string {
-    return `{"id":${JSON.stringify(this.id)},"type":${JSON.stringify(this.type)},"name":${JSON.stringify(this.name)},"serverUrl":${JSON.stringify(this.serverUrl)},"deviceKey":${JSON.stringify(this.deviceKey)},"enabled":${this.enabled},"group":${JSON.stringify(this.group)},"level":${JSON.stringify(this.level)},"icon":${JSON.stringify(this.icon)},"sound":${JSON.stringify(this.sound)},"enableEncryption":${this.enableEncryption},"encryptionAlgo":${JSON.stringify(this.encryptionAlgo)},"encryptionMode":${JSON.stringify(this.encryptionMode)},"ntfyAuthType":${JSON.stringify(this.ntfyAuthType)},"ntfyUsername":${JSON.stringify(this.ntfyUsername)},"ntfyPassword":${JSON.stringify(this.ntfyPassword)},"ntfyToken":${JSON.stringify(this.ntfyToken)},"dingtalkSecret":${JSON.stringify(this.dingtalkSecret)},"dingtalkMsgType":${JSON.stringify(this.dingtalkMsgType)},"feishuSecret":${JSON.stringify(this.feishuSecret)},"feishuMsgType":${JSON.stringify(this.feishuMsgType)},"feishuAppId":${JSON.stringify(this.feishuAppId)},"feishuAppSecret":${JSON.stringify(this.feishuAppSecret)},"feishuReceiveId":${JSON.stringify(this.feishuReceiveId)},"feishuReceiveIdType":${JSON.stringify(this.feishuReceiveIdType)},"ggsuperToken":${JSON.stringify(this.ggsuperToken)},"ggsuperSender":${JSON.stringify(this.ggsuperSender)},"ggsuperClickUrl":${JSON.stringify(this.ggsuperClickUrl)},"wecomMsgType":${JSON.stringify(this.wecomMsgType)},"wecomAtAll":${this.wecomAtAll},"wecomAtMobiles":${JSON.stringify(this.wecomAtMobiles)},"wecomCorpId":${JSON.stringify(this.wecomCorpId)},"wecomAgentId":${JSON.stringify(this.wecomAgentId)},"wecomSecret":${JSON.stringify(this.wecomSecret)},"wecomToUser":${JSON.stringify(this.wecomToUser)},"webhookMethod":${JSON.stringify(this.webhookMethod)},"webhookParams":${JSON.stringify(this.webhookParams)},"webhookSecret":${JSON.stringify(this.webhookSecret)},"webhookResponse":${JSON.stringify(this.webhookResponse)},"webhookHeaders":${JSON.stringify(this.webhookHeaders)},"keywordFilterEnabled":${this.keywordFilterEnabled},"keywordFilter":${JSON.stringify(this.keywordFilter)},"ttlEnabled":${this.ttlEnabled},"ttlMinutes":${JSON.stringify(this.ttlMinutes)}}`;
+    return `{"id":${JSON.stringify(this.id)},"type":${JSON.stringify(this.type)},"name":${JSON.stringify(this.name)},"serverUrl":${JSON.stringify(this.serverUrl)},"deviceKey":${JSON.stringify(this.deviceKey)},"enabled":${this.enabled},"group":${JSON.stringify(this.group)},"level":${JSON.stringify(this.level)},"icon":${JSON.stringify(this.icon)},"sound":${JSON.stringify(this.sound)},"enableEncryption":${this.enableEncryption},"encryptionAlgo":${JSON.stringify(this.encryptionAlgo)},"encryptionMode":${JSON.stringify(this.encryptionMode)},"ntfyAuthType":${JSON.stringify(this.ntfyAuthType)},"ntfyUsername":${JSON.stringify(this.ntfyUsername)},"ntfyPassword":${JSON.stringify(this.ntfyPassword)},"ntfyToken":${JSON.stringify(this.ntfyToken)},"dingtalkSecret":${JSON.stringify(this.dingtalkSecret)},"dingtalkMsgType":${JSON.stringify(this.dingtalkMsgType)},"feishuSecret":${JSON.stringify(this.feishuSecret)},"feishuMsgType":${JSON.stringify(this.feishuMsgType)},"feishuAppId":${JSON.stringify(this.feishuAppId)},"feishuAppSecret":${JSON.stringify(this.feishuAppSecret)},"feishuReceiveId":${JSON.stringify(this.feishuReceiveId)},"feishuReceiveIdType":${JSON.stringify(this.feishuReceiveIdType)},"ggsuperToken":${JSON.stringify(this.ggsuperToken)},"ggsuperSender":${JSON.stringify(this.ggsuperSender)},"ggsuperClickUrl":${JSON.stringify(this.ggsuperClickUrl)},"wecomMsgType":${JSON.stringify(this.wecomMsgType)},"wecomAtAll":${this.wecomAtAll},"wecomAtMobiles":${JSON.stringify(this.wecomAtMobiles)},"wecomCorpId":${JSON.stringify(this.wecomCorpId)},"wecomAgentId":${JSON.stringify(this.wecomAgentId)},"wecomSecret":${JSON.stringify(this.wecomSecret)},"wecomToUser":${JSON.stringify(this.wecomToUser)},"webhookMethod":${JSON.stringify(this.webhookMethod)},"webhookParams":${JSON.stringify(this.webhookParams)},"webhookSecret":${JSON.stringify(this.webhookSecret)},"webhookResponse":${JSON.stringify(this.webhookResponse)},"webhookHeaders":${JSON.stringify(this.webhookHeaders)},"ttlEnabled":${this.ttlEnabled},"ttlMinutes":${JSON.stringify(this.ttlMinutes)}}`;
   }
 
   /**
@@ -212,8 +208,6 @@ export class PushServer {
       server.webhookSecret = obj.webhookSecret ?? server.webhookSecret;
       server.webhookResponse = obj.webhookResponse ?? server.webhookResponse;
       server.webhookHeaders = obj.webhookHeaders ?? server.webhookHeaders;
-      server.keywordFilterEnabled = obj.keywordFilterEnabled ?? server.keywordFilterEnabled;
-      server.keywordFilter = obj.keywordFilter ?? server.keywordFilter;
       server.ttlEnabled = obj.ttlEnabled ?? server.ttlEnabled;
       server.ttlMinutes = obj.ttlMinutes ?? server.ttlMinutes;
       return server;

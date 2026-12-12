@@ -5,6 +5,7 @@ import {
 import { BusinessError } from '@kit.BasicServicesKit';
 import { AppConfig } from '../models/AppConfig';
 import { PushServer } from '../models/PushServer';
+import { ForwardRule } from '../models/ForwardRule';
 import { PreferencesUtil } from '../utils/PreferencesUtil';
 import { preferences } from '@kit.ArkData';
 import { BarkSender } from '../utils/BarkSender';
@@ -244,6 +245,23 @@ export struct StatusTab {
       return;
     }
 
+    const rules: ForwardRule[] = await PreferencesUtil.getForwardRules(this.context!);
+    let enabledRules: number = 0;
+    for (let i = 0; i < rules.length; i++) {
+      if (rules[i].enabled) {
+        enabledRules++;
+      }
+    }
+    if (enabledRules === 0) {
+      UiUtils.showAlert(
+        this.getUIContext(),
+        '未配置转发规则',
+        '当前没有任何启用的转发规则，开启后所有通知都会被过滤。请先在「转发」页创建并启用至少一条规则。',
+        '知道了'
+      );
+      return;
+    }
+
     try {
       const infos: notificationExtensionSubscription.NotificationExtensionSubscriptionInfo[] = [
         {
@@ -317,7 +335,7 @@ export struct StatusTab {
       let successCount = 0;
       let failMessages: string[] = [];
       for (let i = 0; i < enabledServers.length; i++) {
-        const result = await BarkSender.testConnection(enabledServers[i], this.appConfig);
+        const result = await BarkSender.testConnection(enabledServers[i]);
         if (result.success) {
           successCount++;
         } else {
@@ -513,7 +531,7 @@ export struct StatusTab {
       this.GuideStep('1', '在设置页添加推送服务器（支持 Bark 和 Hotify）')
       this.GuideStep('2', '点击「授权通知访问」允许应用读取系统通知')
       this.GuideStep('3', '点击「开始转发」启动通知监听')
-      this.GuideStep('4', '所有通知将自动转发到已启用的推送服务器')
+      this.GuideStep('4', '在「转发」页配置规则，只有命中规则的通知才会被转发')
     }
     .width('100%')
     .padding(16)
