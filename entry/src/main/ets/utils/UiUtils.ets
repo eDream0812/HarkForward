@@ -152,6 +152,40 @@ export class MaterialConfig {
   }
 
   /**
+   * 标题栏材质类型。
+   *
+   * 与底栏不同，标题栏需要「沉浸光感 + 滚动渐变模糊」：
+   * 优先 IMMERSIVE，设备不支持时退回 ADAPTIVE，仍不支持则 NONE（调用方用实色兜底）。
+   */
+  static navigationMaterialType(): hdsMaterial.MaterialType {
+    if (!MaterialConfig.enabled || deviceInfo.distributionOSApiVersion < 260000) {
+      return hdsMaterial.MaterialType.NONE;
+    }
+    return MaterialConfig.preferredSdk26MaterialType();
+  }
+
+  @Available({minApiVersion: '26.0.0'})
+  @SuppressWarnings({ rules: [SuppressWarningsType.COMPATIBILITY] })
+  private static preferredSdk26MaterialType(): hdsMaterial.MaterialType {
+    // @SuppressWarnings compatibility
+    try {
+      if (!uiMaterial.isImmersiveMaterialSupported()) {
+        return hdsMaterial.MaterialType.NONE;
+      }
+      const materialTypes: Array<hdsMaterial.MaterialType> = hdsMaterial.getSystemMaterialTypes();
+      if (materialTypes.indexOf(hdsMaterial.MaterialType.IMMERSIVE) >= 0) {
+        return hdsMaterial.MaterialType.IMMERSIVE;
+      }
+      if (materialTypes.indexOf(hdsMaterial.MaterialType.ADAPTIVE) >= 0) {
+        return hdsMaterial.MaterialType.ADAPTIVE;
+      }
+    } catch (e) {
+      Logger.debug('Failed to query title bar material, falling back to solid', e);
+    }
+    return hdsMaterial.MaterialType.NONE;
+  }
+
+  /**
    * 26+ 设备是否支持 HdsTabs 材质。
    *
    * 以 HDS 侧 hdsMaterial.getSystemMaterialTypes() 为准（判断实际会用到的 ADAPTIVE，

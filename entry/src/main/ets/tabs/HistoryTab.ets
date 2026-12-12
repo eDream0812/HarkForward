@@ -16,6 +16,7 @@ export struct HistoryTab {
   @Param filterIndex: number = 0;
   @Param contentOpacity: number = 1;
   @Param breakpoint: string = 'sm';
+  @Param contentTopPad: number = LayoutUtil.HISTORY_TAB_CONTENT_TOP_PAD;
   @Local records: NotificationRecord[] = [];
   @Local selectedRecord: NotificationRecord | null = null;
   @Local showDetail: boolean = false;
@@ -207,7 +208,7 @@ export struct HistoryTab {
         }
         .width('100%')
         .alignItems(HorizontalAlign.Center)
-        .padding(LayoutUtil.contentPadding(this.breakpoint, LayoutUtil.HISTORY_TAB_CONTENT_TOP_PAD))
+        .padding(LayoutUtil.contentPadding(this.breakpoint, this.contentTopPad))
       }
       .layoutWeight(1)
       .align(Alignment.Top)
@@ -255,7 +256,6 @@ export struct HistoryTab {
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.background'))
-    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     .bindSheet(!!this.showDetail, this.DetailSheet(), {
       detents: [SheetSize.MEDIUM],
       showClose: true,

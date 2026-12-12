@@ -30,6 +30,7 @@ export struct SettingsTab {
   @Param breakpoint: string = 'sm';
   @Param resetRequested: boolean = false;
   @Param isForwarding: boolean = false;
+  @Param contentTopPad: number = LayoutUtil.TAB_CONTENT_TOP_PAD;
   @Local appConfig: AppConfig = new AppConfig();
   @Local serverStore: ServerStore = ServerStore.getInstance();
   @Local servers: PushServer[] = [];
@@ -548,7 +549,7 @@ export struct SettingsTab {
           }
           .width('100%')
           .alignItems(HorizontalAlign.Center)
-          .padding(LayoutUtil.contentPadding(this.breakpoint, LayoutUtil.TAB_CONTENT_TOP_PAD))
+          .padding(LayoutUtil.contentPadding(this.breakpoint, this.contentTopPad))
         }
         .clip(false)
         .scrollBar(BarState.Auto)
@@ -570,7 +571,6 @@ export struct SettingsTab {
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.background'))
-    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
   }
 
   @Builder

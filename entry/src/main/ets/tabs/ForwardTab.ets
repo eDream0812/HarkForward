@@ -18,6 +18,7 @@ export struct ForwardTab {
   @Param isActive: boolean = false;
   @Param scroller: Scroller = new Scroller();
   @Param breakpoint: string = 'sm';
+  @Param contentTopPad: number = LayoutUtil.TAB_CONTENT_TOP_PAD;
   @Local ruleStore: ForwardRuleStore = ForwardRuleStore.getInstance();
   @Local serverStore: ServerStore = ServerStore.getInstance();
   @Local rules: ForwardRule[] = [];
@@ -175,7 +176,7 @@ export struct ForwardTab {
         .width('100%')
         .alignItems(HorizontalAlign.Center)
         .justifyContent(FlexAlign.Start)
-        .padding(LayoutUtil.contentPadding(this.breakpoint, LayoutUtil.TAB_CONTENT_TOP_PAD))
+        .padding(LayoutUtil.contentPadding(this.breakpoint, this.contentTopPad))
       }
       .layoutWeight(1)
       .align(Alignment.Top)
@@ -197,7 +198,6 @@ export struct ForwardTab {
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.background'))
-    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
   }
 
   @Builder
