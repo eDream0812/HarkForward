@@ -1,5 +1,5 @@
 import { common } from '@kit.AbilityKit';
-import { OfflineQueueItem } from '../models/OfflineQueueItem';
+import { OfflineQueueItem, OfflineQueuePayload } from '../models/OfflineQueueItem';
 import { PushServer } from '../models/PushServer';
 import { BarkSendResult, BarkSender } from './BarkSender';
 import { PreferencesUtil } from './PreferencesUtil';
@@ -107,6 +107,7 @@ export class OfflineQueueManager {
         }
         old.pushTitle = item.pushTitle;
         old.pushBody = item.pushBody;
+        old.payloads = item.payloads.slice();
         old.appName = item.appName;
         old.expiryTime = Math.max(old.expiryTime, item.expiryTime);
         old.inflightSince = item.inflightSince;
@@ -269,7 +270,12 @@ export class OfflineQueueManager {
         await OfflineQueueManager.markInflight(item.recordId, context);
 
         const tasks: Promise<BarkSendResult>[] = targets.map((server: PushServer): Promise<BarkSendResult> => {
-          return BarkSender.send(server, item.pushTitle, item.pushBody, item.appName);
+          const payload: OfflineQueuePayload | undefined =
+            item.payloads.find((p: OfflineQueuePayload): boolean => p.serverId === server.id);
+          const title: string = payload ? payload.title : item.pushTitle;
+          const body: string = payload ? payload.body : item.pushBody;
+          const prefixAppName: boolean = payload ? payload.prefixAppName : true;
+          return BarkSender.send(server, title, body, item.appName, false, prefixAppName);
         });
         const results: BarkSendResult[] = await Promise.all(tasks);
 

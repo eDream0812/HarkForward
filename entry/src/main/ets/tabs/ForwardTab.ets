@@ -1,10 +1,13 @@
 import { common } from '@kit.AbilityKit';
+import { AppConfig } from '../models/AppConfig';
 import { ForwardRule, RuleCondition } from '../models/ForwardRule';
 import { PushServer } from '../models/PushServer';
 import { ForwardRuleStore } from '../utils/ForwardRuleStore';
 import { ServerStore } from '../utils/ServerStore';
 import { ForwardRuleInput, ForwardRuleMatcher } from '../utils/ForwardRuleMatcher';
 import { BarkSendResult, BarkSender } from '../utils/BarkSender';
+import { MessageTemplate, RenderedMessage, TemplateContext } from '../utils/MessageTemplate';
+import { PreferencesUtil } from '../utils/PreferencesUtil';
 import { LayoutUtil } from '../utils/LayoutUtil';
 import { UiUtils, MaterialConfig } from '../utils/UiUtils';
 import { RuleSheet } from '../components/RuleSheet';
@@ -196,9 +199,31 @@ export struct ForwardTab {
     this.testResultDetail = `目标：${names.join('、')}` + (rule.enabled ? '' : '（规则已停用，本次为手动测试）');
     this.isTestingRuleSending = true;
     try {
+      const appConfig: AppConfig = await PreferencesUtil.getAppConfig(this.context!);
       const tasks: Promise<BarkSendResult>[] = [];
       for (let i = 0; i < targets.length; i++) {
-        tasks.push(BarkSender.send(targets[i], input.title, input.body, input.appName));
+        const templateContext = new TemplateContext();
+        templateContext.appName = input.appName;
+        templateContext.bundleName = input.bundleName;
+        templateContext.title = input.title;
+        templateContext.body = input.body;
+        templateContext.additionalText = '';
+        templateContext.ruleName = rule.name;
+        templateContext.receiveTime = Date.now();
+        const rendered: RenderedMessage = MessageTemplate.resolve(
+          appConfig.titleTemplate,
+          appConfig.bodyTemplate,
+          targets[i].titleTemplate,
+          targets[i].bodyTemplate,
+          rule.titleTemplate,
+          rule.bodyTemplate,
+          templateContext,
+          input.title,
+          input.body
+        );
+        tasks.push(BarkSender.send(
+          targets[i], rendered.title, rendered.body, input.appName, false, !rendered.titleCustom
+        ));
       }
       const results: BarkSendResult[] = await Promise.all(tasks);
       let successCount: number = 0;

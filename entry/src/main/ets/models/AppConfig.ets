@@ -5,6 +5,10 @@ import { Logger } from '../utils/Logger';
 export class AppConfig {
   @Trace saveHistory: boolean = true;
   @Trace maxHistoryCount: number = AppConstants.DEFAULT_MAX_HISTORY;
+  /** 全局标题模板（空则使用默认标题）；优先级低于服务器/规则模板 */
+  @Trace titleTemplate: string = '';
+  /** 全局正文模板（空则使用默认正文）；优先级低于服务器/规则模板 */
+  @Trace bodyTemplate: string = '';
   @Trace themeMode: string = ThemeMode.SYSTEM;
   @Trace immersiveMaterial: boolean = true;
   @Trace btAddress: string = '';
@@ -19,7 +23,7 @@ export class AppConfig {
   @Trace welcomeShown: boolean = false;
 
   toJson(): string {
-    return `{"saveHistory":${this.saveHistory},"maxHistoryCount":${this.maxHistoryCount},"themeMode":${JSON.stringify(this.themeMode)},"immersiveMaterial":${this.immersiveMaterial},"btAddress":${JSON.stringify(this.btAddress)},"forwardingEnabled":${this.forwardingEnabled},"callForwardEnabled":${this.callForwardEnabled},"callNumberEnabled":${this.callNumberEnabled},"smsCodeOnlyEnabled":${this.smsCodeOnlyEnabled},"logEnabled":${this.logEnabled},"welcomeShown":${this.welcomeShown}}`;
+    return `{"saveHistory":${this.saveHistory},"maxHistoryCount":${this.maxHistoryCount},"titleTemplate":${JSON.stringify(this.titleTemplate)},"bodyTemplate":${JSON.stringify(this.bodyTemplate)},"themeMode":${JSON.stringify(this.themeMode)},"immersiveMaterial":${this.immersiveMaterial},"btAddress":${JSON.stringify(this.btAddress)},"forwardingEnabled":${this.forwardingEnabled},"callForwardEnabled":${this.callForwardEnabled},"callNumberEnabled":${this.callNumberEnabled},"smsCodeOnlyEnabled":${this.smsCodeOnlyEnabled},"logEnabled":${this.logEnabled},"welcomeShown":${this.welcomeShown}}`;
   }
 
   /**
@@ -32,6 +36,8 @@ export class AppConfig {
       const config = new AppConfig();
       config.saveHistory = obj.saveHistory ?? config.saveHistory;
       config.maxHistoryCount = obj.maxHistoryCount ?? config.maxHistoryCount;
+      config.titleTemplate = obj.titleTemplate ?? config.titleTemplate;
+      config.bodyTemplate = obj.bodyTemplate ?? config.bodyTemplate;
       config.themeMode = obj.themeMode ?? config.themeMode;
       config.immersiveMaterial = obj.immersiveMaterial ?? config.immersiveMaterial;
       config.btAddress = obj.btAddress ?? config.btAddress;

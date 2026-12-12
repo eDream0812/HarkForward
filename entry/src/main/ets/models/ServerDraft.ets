@@ -77,6 +77,8 @@ export class ServerDraft {
   @Trace webhookSecret: string = '';
   @Trace webhookResponse: string = '';
   @Trace webhookHeaderList: WebhookHeaderItem[] = [];
+  @Trace titleTemplate: string = '';
+  @Trace bodyTemplate: string = '';
   @Trace ttlEnabled: boolean = false;
   @Trace ttlMinutes: string = '';
 
@@ -160,6 +162,8 @@ export class ServerDraft {
       }
     }
     draft.webhookHeaderList = headerList;
+    draft.titleTemplate = server.titleTemplate;
+    draft.bodyTemplate = server.bodyTemplate;
     draft.ttlEnabled = server.ttlEnabled;
     draft.ttlMinutes = server.ttlMinutes;
     return draft;
@@ -218,6 +222,8 @@ export class ServerDraft {
       headers[key] = this.webhookHeaderList[i].value.trim();
     }
     server.webhookHeaders = Object.keys(headers).length > 0 ? JSON.stringify(headers) : '';
+    server.titleTemplate = this.titleTemplate.trim();
+    server.bodyTemplate = this.bodyTemplate.trim();
     server.ttlEnabled = this.ttlEnabled;
     server.ttlMinutes = this.ttlMinutes.trim();
     return server;

@@ -45,6 +45,8 @@ export struct SettingsTab {
    * 输入框内容只由用户输入驱动，解析出的数字再单向落进 appConfig。
    */
   @Local maxHistoryInput: string = '';
+  @Local globalTitleTemplate: string = '';
+  @Local globalBodyTemplate: string = '';
   @Local selectedTheme: number = 0;
   @Local selectedMaterial: number = 0;
   @Local materialUnsupported: boolean = false;
@@ -102,6 +104,8 @@ export struct SettingsTab {
     if (this.maxHistoryInput.length === 0) {
       this.maxHistoryInput = this.appConfig.maxHistoryCount.toString();
     }
+    this.globalTitleTemplate = this.appConfig.titleTemplate;
+    this.globalBodyTemplate = this.appConfig.bodyTemplate;
     this.selectedTheme = this.themeToIndex(this.appConfig.themeMode);
     this.selectedMaterial = this.appConfig.immersiveMaterial ? 0 : 1;
     this.isLoading = false;
@@ -206,6 +210,8 @@ export struct SettingsTab {
     await this.serverStore.clear();
     this.appConfig = new AppConfig();
     this.maxHistoryInput = this.appConfig.maxHistoryCount.toString();
+    this.globalTitleTemplate = '';
+    this.globalBodyTemplate = '';
     this.selectedTheme = 0;
     this.selectedMaterial = 0;
     this.pendingSave = false;
@@ -537,6 +543,7 @@ export struct SettingsTab {
               }
               this.ThemeSection()
               this.ServerSection()
+              this.TemplateSection()
               this.SubscribeSection()
               this.CallForwardSection()
               this.LogSection()
@@ -763,6 +770,42 @@ export struct SettingsTab {
     .padding(16)
     .margin({ bottom: 12 })
     .attributeModifier(this.cardModifier)
+  }
+
+  @Builder
+  TemplateSection(): void {
+    Column() {
+      this.SectionHeader('全局消息模板')
+      Text('所有通知默认使用这里的模板；规则模板和服务器模板可逐级覆盖，留空则继续向下回退。')
+        .fontSize(12).fontColor($r('app.color.text_tertiary')).width('100%').margin({ bottom: 10 })
+      Text('标题模板')
+        .fontSize(13).fontColor($r('app.color.text_tertiary')).width('100%').margin({ bottom: 6 })
+      TextInput({ text: this.globalTitleTemplate, placeholder: '如：[app] · [title]' })
+        .width('100%').height(44).fontSize(14)
+        .backgroundColor($r('app.color.surface_variant')).borderRadius(10)
+        .padding({ left: 14, right: 14 })
+        .enabled(!this.locked)
+        .onChange((value: string) => {
+          this.globalTitleTemplate = value;
+          this.appConfig.titleTemplate = value;
+          this.saveAppConfigOnly();
+        })
+      Text('内容模板')
+        .fontSize(13).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: 14, bottom: 6 })
+      TextArea({ text: this.globalBodyTemplate, placeholder: '如：[title]\n[content]' })
+        .width('100%').height(90).fontSize(14)
+        .backgroundColor($r('app.color.surface_variant')).borderRadius(10)
+        .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+        .enabled(!this.locked)
+        .onChange((value: string) => {
+          this.globalBodyTemplate = value;
+          this.appConfig.bodyTemplate = value;
+          this.saveAppConfigOnly();
+        })
+      Text('变量：[app] [bundle] [title] [content] [additional] [time] [rule]，兼容 [msg] [org_content]')
+        .fontSize(12).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: 6 })
+    }
+    .width('100%').padding(16).margin({ bottom: 12 }).attributeModifier(this.cardModifier)
   }
 
   @Builder

@@ -17,10 +17,21 @@ export class ForwardRuleInput {
   additionalText: string = '';
 }
 
+/** 目标服务器与「最先贡献该服务器的规则」——用于规则级模板 */
+export class ForwardRuleTarget {
+  serverId: string = '';
+  ruleId: string = '';
+  ruleName: string = '';
+  titleTemplate: string = '';
+  bodyTemplate: string = '';
+}
+
 /** 规则匹配结果：targetServerIds 已按当前可用服务器过滤并去重 */
 export class ForwardRuleMatchResult {
   matched: boolean = false;
   targetServerIds: string[] = [];
+  /** 每个目标服务器对应的首个命中规则（顺序与规则列表一致） */
+  targets: ForwardRuleTarget[] = [];
   matchedRuleNames: string[] = [];
   reason: string = '';
 }
@@ -39,7 +50,6 @@ export class ForwardRuleMatcher {
   ): ForwardRuleMatchResult {
     const result = new ForwardRuleMatchResult();
     let enabledRuleCount: number = 0;
-    const targetIds: string[] = [];
     const enabledServerIds: string[] = [];
     for (let i = 0; i < enabledServers.length; i++) {
       enabledServerIds.push(enabledServers[i].id);
@@ -57,13 +67,13 @@ export class ForwardRuleMatcher {
       result.matchedRuleNames.push(rule.name.length > 0 ? rule.name : '未命名规则');
       if (rule.targetAllServers) {
         for (let s = 0; s < enabledServerIds.length; s++) {
-          ForwardRuleMatcher.addUnique(targetIds, enabledServerIds[s]);
+          ForwardRuleMatcher.addTarget(result.targets, enabledServerIds[s], rule);
         }
       } else {
         for (let s = 0; s < rule.targetServerIds.length; s++) {
           const id: string = rule.targetServerIds[s];
           if (enabledServerIds.indexOf(id) >= 0) {
-            ForwardRuleMatcher.addUnique(targetIds, id);
+            ForwardRuleMatcher.addTarget(result.targets, id, rule);
           }
         }
       }
@@ -77,13 +87,15 @@ export class ForwardRuleMatcher {
       result.reason = '未命中任何转发规则';
       return result;
     }
-    if (targetIds.length === 0) {
+    if (result.targets.length === 0) {
       result.reason = '命中的规则未指定可用服务器';
       return result;
     }
 
     result.matched = true;
-    result.targetServerIds = targetIds;
+    for (let i = 0; i < result.targets.length; i++) {
+      result.targetServerIds.push(result.targets[i].serverId);
+    }
     return result;
   }
 
@@ -166,9 +178,22 @@ export class ForwardRuleMatcher {
     return '';
   }
 
-  private static addUnique(list: string[], id: string): void {
-    if (id.length > 0 && list.indexOf(id) < 0) {
-      list.push(id);
+  /** 同一服务器只保留第一个贡献它的规则（规则列表顺序即优先级） */
+  private static addTarget(list: ForwardRuleTarget[], serverId: string, rule: ForwardRule): void {
+    if (serverId.length === 0) {
+      return;
     }
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].serverId === serverId) {
+        return;
+      }
+    }
+    const target = new ForwardRuleTarget();
+    target.serverId = serverId;
+    target.ruleId = rule.id;
+    target.ruleName = rule.name;
+    target.titleTemplate = rule.titleTemplate;
+    target.bodyTemplate = rule.bodyTemplate;
+    list.push(target);
   }
 }

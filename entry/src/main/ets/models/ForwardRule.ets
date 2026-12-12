@@ -87,6 +87,10 @@ export class ForwardRule {
   @Trace conditions: RuleCondition[] = [];
   @Trace targetAllServers: boolean = false;
   @Trace targetServerIds: string[] = [];
+  /** 规则级标题模板（优先级最高；空则回退服务器/全局/默认） */
+  @Trace titleTemplate: string = '';
+  /** 规则级正文模板（优先级最高；空则回退服务器/全局/默认） */
+  @Trace bodyTemplate: string = '';
 
   constructor() {
     this.id = ForwardRule.generateId();
@@ -105,7 +109,9 @@ export class ForwardRule {
       `"enabled":${this.enabled},"combineMode":${JSON.stringify(this.combineMode)},` +
       `"conditions":[${conditionJsons.join(',')}],` +
       `"targetAllServers":${this.targetAllServers},` +
-      `"targetServerIds":${JSON.stringify(this.targetServerIds)}}`;
+      `"targetServerIds":${JSON.stringify(this.targetServerIds)},` +
+      `"titleTemplate":${JSON.stringify(this.titleTemplate)},` +
+      `"bodyTemplate":${JSON.stringify(this.bodyTemplate)}}`;
   }
 
   static fromJson(jsonStr: string): ForwardRule {
@@ -118,6 +124,8 @@ export class ForwardRule {
       rule.combineMode = (obj['combineMode'] as string) ?? rule.combineMode;
       rule.targetAllServers = (obj['targetAllServers'] as boolean) ?? rule.targetAllServers;
       rule.targetServerIds = (obj['targetServerIds'] as string[]) ?? rule.targetServerIds;
+      rule.titleTemplate = (obj['titleTemplate'] as string) ?? rule.titleTemplate;
+      rule.bodyTemplate = (obj['bodyTemplate'] as string) ?? rule.bodyTemplate;
 
       const rawConditions = obj['conditions'] as Object[] | undefined;
       if (rawConditions && Array.isArray(rawConditions)) {

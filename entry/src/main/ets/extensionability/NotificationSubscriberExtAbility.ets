@@ -8,7 +8,7 @@ import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { AppConfig } from '../models/AppConfig';
 import { PushServer } from '../models/PushServer';
 import { NotificationRecord } from '../models/NotificationRecord';
-import { OfflineQueueItem } from '../models/OfflineQueueItem';
+import { OfflineQueueItem, OfflineQueuePayload } from '../models/OfflineQueueItem';
 import { BarkSender, BarkSendResult } from '../utils/BarkSender';
 import { PreferencesUtil } from '../utils/PreferencesUtil';
 import { NotificationHistoryManager } from '../utils/NotificationHistoryManager';
@@ -16,7 +16,13 @@ import { OfflineQueueManager } from '../utils/OfflineQueueManager';
 import { CallForwardUtil } from '../utils/CallForwardUtil';
 import { KeepAliveWorkUtil } from '../utils/KeepAliveWorkUtil';
 import { Logger } from '../utils/Logger';
-import { ForwardRuleMatcher, ForwardRuleInput, ForwardRuleMatchResult } from '../utils/ForwardRuleMatcher';
+import {
+  ForwardRuleMatcher,
+  ForwardRuleInput,
+  ForwardRuleMatchResult,
+  ForwardRuleTarget
+} from '../utils/ForwardRuleMatcher';
+import { MessageTemplate, RenderedMessage, TemplateContext } from '../utils/MessageTemplate';
 import { AppConstants, RecordStatus } from '../utils/Constants';
 
 export default class NotificationSubscriberExtAbility extends NotificationSubscriberExtensionAbility {
@@ -188,8 +194,43 @@ export default class NotificationSubscriberExtAbility extends NotificationSubscr
         await NotificationHistoryManager.addRecord(record, appConfig.maxHistoryCount, context);
       }
 
-      const barkTitle = extracted.title;
-      const barkBody = this.buildBody(extracted);
+      const defaultTitle = extracted.title;
+      const defaultBody = this.buildBody(extracted);
+      const payloads: OfflineQueuePayload[] = [];
+      const sendTasks: Promise<BarkSendResult>[] = [];
+      for (let i = 0; i < eligibleServers.length; i++) {
+        const server: PushServer = eligibleServers[i];
+        const target: ForwardRuleTarget | undefined =
+          matchResult.targets.find((t: ForwardRuleTarget): boolean => t.serverId === server.id);
+        const templateContext = new TemplateContext();
+        templateContext.appName = extracted.appName;
+        templateContext.bundleName = extracted.bundleName;
+        templateContext.title = extracted.title;
+        templateContext.body = extracted.body;
+        templateContext.additionalText = extracted.additionalText;
+        templateContext.ruleName = target ? target.ruleName : (matchResult.matchedRuleNames[0] ?? '');
+        templateContext.receiveTime = record.receiveTime;
+        const rendered: RenderedMessage = MessageTemplate.resolve(
+          appConfig.titleTemplate,
+          appConfig.bodyTemplate,
+          server.titleTemplate,
+          server.bodyTemplate,
+          target ? target.titleTemplate : '',
+          target ? target.bodyTemplate : '',
+          templateContext,
+          defaultTitle,
+          defaultBody
+        );
+        const payload = new OfflineQueuePayload();
+        payload.serverId = server.id;
+        payload.title = rendered.title;
+        payload.body = rendered.body;
+        payload.prefixAppName = !rendered.titleCustom;
+        payloads.push(payload);
+        sendTasks.push(
+          BarkSender.send(server, rendered.title, rendered.body, extracted.appName, false, !rendered.titleCustom)
+        );
+      }
 
       // ==================== write-ahead：先落盘登记，再发送 ====================
       // 锁屏=后台时网络资源约 2 秒后就被冻结、进程默认只有 6~12 秒运行时间，
@@ -203,8 +244,8 @@ export default class NotificationSubscriberExtAbility extends NotificationSubscr
         targetServerIds.push(eligibleServers[i].id);
       }
       const queueItem: OfflineQueueItem = OfflineQueueItem.fromRecord(
-        record.id, barkTitle, barkBody, extracted.appName,
-        targetServerIds, AppConstants.OFFLINE_QUEUE_TTL_MS
+        record.id, defaultTitle, defaultBody, extracted.appName,
+        targetServerIds, AppConstants.OFFLINE_QUEUE_TTL_MS, payloads
       );
       queueItem.inflightSince = Date.now();
       await OfflineQueueManager.enqueue(queueItem, context, true);
@@ -212,11 +253,6 @@ export default class NotificationSubscriberExtAbility extends NotificationSubscr
       // 并行发送到所有启用服务器：总耗时收敛为最慢单渠道的耗时，
       // 避免串行叠加导致整体超出扩展进程存活窗口。
       // BarkSender.send 内部已捕获全部异常并返回结果对象，Promise.all 不会中途 rejection。
-      const sendTasks: Promise<BarkSendResult>[] = [];
-      for (let i = 0; i < eligibleServers.length; i++) {
-        const server = eligibleServers[i];
-        sendTasks.push(BarkSender.send(server, barkTitle, barkBody, extracted.appName));
-      }
       const sendResults: BarkSendResult[] = await Promise.all(sendTasks);
 
       let anySuccess = false;

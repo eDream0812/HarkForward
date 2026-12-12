@@ -174,7 +174,8 @@ export class BarkSender {
     title: string,
     body: string,
     appName?: string,
-    callAlarm?: boolean
+    callAlarm?: boolean,
+    prefixAppName: boolean = true
   ): Promise<BarkSendResult> {
     const result: BarkSendResult = {
       success: false,
@@ -195,7 +196,7 @@ export class BarkSender {
     Logger.info(`Sending to ${server.type}: ${pushUrl}`);
 
     let pushTitle = title;
-    if (appName && appName.length > 0) {
+    if (prefixAppName && appName && appName.length > 0) {
       pushTitle = `[${appName}] ${title}`;
     }
 
