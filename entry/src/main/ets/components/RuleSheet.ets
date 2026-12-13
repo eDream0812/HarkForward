@@ -173,18 +173,18 @@ export struct RuleSheet {
 
           FormSubHeading({ text: '自定义消息模板' })
           FormField({
-            label: '标题模板（可选）', placeholder: '如：[app] · [title]',
+            label: '标题模板（可选）', placeholder: this.templateTitlePlaceholder(),
             text: this.draft.titleTemplate, password: false,
             onChange: (value: string) => { this.draft.titleTemplate = value; }
           })
-          Text('内容模板（可选）')
+          Text(this.draft.ruleType === RuleType.CALL ? '提醒内容模板（可选）' : '内容模板（可选）')
             .fontSize(13).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: 14, bottom: 6 })
-          TextArea({ text: this.draft.bodyTemplate, placeholder: '如：[title]\n[content]' })
+          TextArea({ text: this.draft.bodyTemplate, placeholder: this.templateBodyPlaceholder() })
             .width('100%').height(90).fontSize(14)
             .backgroundColor($r('app.color.surface_variant')).borderRadius(10)
             .padding({ left: 14, right: 14, top: 10, bottom: 10 })
             .onChange((value: string) => { this.draft.bodyTemplate = value; })
-          FormHint({ text: '变量：[app] [bundle] [title] [content] [additional] [sender] [caller] [callType] [time] [rule]，兼容 [msg] [org_content]。优先级：规则模板 > 服务器模板 > 全局模板；留空自动回退。' })
+          FormHint({ text: this.templateVariableHint() })
 
           FormSubHeading({ text: '转发目标' })
           Row() {
@@ -340,6 +340,36 @@ export struct RuleSheet {
       current.splice(idx, 1);
     }
     this.draft.targetServerIds = current;
+  }
+
+  private templateTitlePlaceholder(): string {
+    if (this.draft.ruleType === RuleType.SMS) {
+      return '如：[sender] · 短信';
+    }
+    if (this.draft.ruleType === RuleType.CALL) {
+      return '如：[callType] · [caller]';
+    }
+    return '如：[app] · [title]';
+  }
+
+  private templateBodyPlaceholder(): string {
+    if (this.draft.ruleType === RuleType.SMS) {
+      return '如：[sender]\n[content]';
+    }
+    if (this.draft.ruleType === RuleType.CALL) {
+      return '如：[caller]\n[callType] · [time]';
+    }
+    return '如：[title]\n[content]';
+  }
+
+  private templateVariableHint(): string {
+    if (this.draft.ruleType === RuleType.SMS) {
+      return '短信变量：[sender] [content] [time] [rule]；验证码精简后 [content] 为验证码。兼容 [msg] [org_content]。优先级：规则 > 服务器 > 全局；留空回退。';
+    }
+    if (this.draft.ruleType === RuleType.CALL) {
+      return '通话变量：[caller] [callType] [time] [rule]。优先级：规则 > 服务器 > 全局；留空回退。';
+    }
+    return '应用通知变量：[app] [bundle] [title] [content] [additional] [time] [rule]，兼容 [msg] [org_content]。优先级：规则 > 服务器 > 全局；留空回退。';
   }
 
   private isCallEventSelected(eventType: string): boolean {
