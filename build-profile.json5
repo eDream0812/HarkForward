@@ -5,13 +5,13 @@
         "name": "default",
         "type": "HarmonyOS",
         "material": {
-          "certpath": "",
+          "certpath": "/Users/luwang/.ohos/config/default_HarkForward_myCjnJmyG8zZlbUtXOK8uxtgFm07W6BhxxeTv4tNEhI=.cer",
           "keyAlias": "debugKey",
-          "keyPassword": "",
-          "profile": "",
+          "keyPassword": "0000001AEFAF51B318C16E794B040E9BD7EF3421861223E117D6145A0B5E07B9F6AFA164EF708C502864",
+          "profile": "/Users/luwang/.ohos/config/default_HarkForward_myCjnJmyG8zZlbUtXOK8uxtgFm07W6BhxxeTv4tNEhI=.p7b",
           "signAlg": "SHA256withECDSA",
-          "storeFile": "",
-          "storePassword": ""
+          "storeFile": "/Users/luwang/.ohos/config/default_HarkForward_myCjnJmyG8zZlbUtXOK8uxtgFm07W6BhxxeTv4tNEhI=.p12",
+          "storePassword": "0000001A34054C5A4B6D3D9066667B06F3F0429418F2B3020301AA3AF27F0EAD5CED241E7C9CE6EC31D2"
         }
       }
     ],
