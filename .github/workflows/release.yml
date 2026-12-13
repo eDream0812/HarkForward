@@ -57,6 +57,7 @@ jobs:
       tag: ${{ steps.parse.outputs.tag }}
       prerelease: ${{ steps.parse.outputs.prerelease }}
       runner_pool: ${{ steps.parse.outputs.runner_pool }}
+      changelog: ${{ steps.changelog.outputs.changelog }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -104,6 +105,31 @@ jobs:
           echo "  GitHub 预发布: $PRERELEASE"
           echo "  Runner:        $RUNNER"
           echo "========================================"
+
+      # 收集当前版本相对上一个 tag 的改动，供 GitHub Release 正文展示
+      - name: 生成当前版本改动日志
+        id: changelog
+        run: |
+          set -euo pipefail
+          # 排除本次即将发布的 tag，取 HEAD 之前最近的可达 tag 作为基线
+          PREV_TAG="$(git describe --tags --abbrev=0 --match 'v[0-9]*' "${GITHUB_SHA}^" 2>/dev/null || true)"
+          if [ -n "$PREV_TAG" ]; then
+            echo "改动基线: $PREV_TAG"
+            CHANGES="$(git log --no-merges --pretty=format:'- %s (%h)' "${PREV_TAG}..${GITHUB_SHA}")"
+          else
+            echo "未找到历史 tag，列出最近 20 条提交"
+            CHANGES="$(git log --no-merges --pretty=format:'- %s (%h)' -n 20 "${GITHUB_SHA}")"
+          fi
+          if [ -z "$CHANGES" ]; then
+            CHANGES="- 本次发布无代码改动"
+          fi
+          {
+            echo "changelog<<__CHANGELOG_EOF__"
+            echo "$CHANGES"
+            echo "__CHANGELOG_EOF__"
+          } >> "$GITHUB_OUTPUT"
+          echo "--- 改动日志 ---"
+          echo "$CHANGES"
 
 # ============================================================
 # Job 2 · build —— assembleHap 构建 release 模式 unsigned HAP
@@ -346,6 +372,12 @@ jobs:
           name: Release ${{ needs.prepare.outputs.version }}
           body: |
             ## HarkForward ${{ needs.prepare.outputs.version }}
+
+            ### 更新日志
+
+            ${{ needs.prepare.outputs.changelog }}
+
+            ### 版本信息
 
             - **versionCode**: `${{ needs.prepare.outputs.version_code }}`
             - **versionName（包内）**: `${{ needs.prepare.outputs.app_version }}`
