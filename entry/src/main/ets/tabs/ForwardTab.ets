@@ -11,6 +11,7 @@ import { PreferencesUtil } from '../utils/PreferencesUtil';
 import { LayoutUtil } from '../utils/LayoutUtil';
 import { UiUtils, MaterialConfig } from '../utils/UiUtils';
 import { RuleSheet } from '../components/RuleSheet';
+import { ServerManagerSection } from '../components/ServerManagerSection';
 import { GlassCardModifier } from '../utils/CardStyles';
 import {
   RULE_COMBINE_VALUES,
@@ -24,6 +25,7 @@ export struct ForwardTab {
   @Param scroller: Scroller = new Scroller();
   @Param breakpoint: string = 'sm';
   @Param contentTopPad: number = LayoutUtil.TAB_CONTENT_TOP_PAD;
+  @Param isForwarding: boolean = false;
   @Local ruleStore: ForwardRuleStore = ForwardRuleStore.getInstance();
   @Local serverStore: ServerStore = ServerStore.getInstance();
   @Local rules: ForwardRule[] = [];
@@ -68,6 +70,11 @@ export struct ForwardTab {
   private syncState(): void {
     this.rules = [...this.ruleStore.rules];
     this.servers = [...this.serverStore.servers];
+  }
+
+  private async reloadServers(): Promise<void> {
+    await this.serverStore.reload();
+    this.syncState();
   }
 
   private showToast(message: string): void {
@@ -298,19 +305,12 @@ export struct ForwardTab {
       Scroll(this.scroller) {
         Column() {
           Column() {
-            this.IntroCard()
-            if (this.rules.length === 0) {
-              this.EmptyCard()
-            } else {
-              ForEach(this.rules, (rule: ForwardRule) => {
-                this.RuleCard(rule)
-              }, (rule: ForwardRule) => rule.toJson())
-            }
-            Button('+ 新建转发规则')
-              .type(ButtonType.Capsule).width('100%').height(44).fontSize(15).fontWeight(FontWeight.Medium)
-              .backgroundColor($r('app.color.primary')).fontColor($r('app.color.on_primary'))
-              .margin({ top: 4 })
-              .onClick(() => { this.openAddRule(); })
+            ServerManagerSection({
+              locked: this.isForwarding,
+              breakpoint: this.breakpoint,
+              onChanged: () => { this.reloadServers(); }
+            })
+            this.RulesSection()
           }
           .width('100%')
           .constraintSize({ maxWidth: LayoutUtil.contentMaxWidth(this.breakpoint) })
@@ -360,7 +360,7 @@ export struct ForwardTab {
   }
 
   @Builder
-  IntroCard(): void {
+  RulesSection(): void {
     Column() {
       Row() {
         Text('转发规则')
@@ -370,30 +370,35 @@ export struct ForwardTab {
           .fontSize(12).fontColor($r('app.color.text_tertiary'))
       }.width('100%')
       Text('通知只有命中规则才会转发；一条通知可同时命中多条规则，目标服务器取并集并去重。')
-        .fontSize(12).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: 6 })
-    }
-    .width('100%')
-    .padding(16)
-    .margin({ bottom: 12 })
-    .attributeModifier(this.cardModifier)
-  }
+        .fontSize(12).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: 6, bottom: 12 })
 
-  @Builder
-  EmptyCard(): void {
-    Column() {
-      Text('还没有转发规则')
-        .fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
-      Text('当前不会转发任何通知。新建一条规则后，命中规则的通知才会发送到指定服务器。')
-        .fontSize(13).fontColor($r('app.color.text_tertiary')).textAlign(TextAlign.Center)
-        .width('100%').margin({ top: 8 }).lineHeight(20)
-      Button('新建第一条规则')
-        .type(ButtonType.Capsule).height(40).fontSize(14).fontWeight(FontWeight.Medium)
-        .backgroundColor($r('app.color.primary_tint')).fontColor($r('app.color.primary'))
-        .margin({ top: 16 })
+      if (this.rules.length === 0) {
+        Column() {
+          Text('还没有转发规则')
+            .fontSize(15).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+          Text('当前不会转发任何通知。新建一条规则后，命中规则的通知才会发送到指定服务器。')
+            .fontSize(13).fontColor($r('app.color.text_tertiary')).textAlign(TextAlign.Center)
+            .width('100%').margin({ top: 8 }).lineHeight(20)
+        }
+        .width('100%')
+        .padding(20)
+        .borderRadius(10)
+        .backgroundColor($r('app.color.surface_variant'))
+        .margin({ bottom: 8 })
+      } else {
+        ForEach(this.rules, (rule: ForwardRule) => {
+          this.RuleCard(rule)
+        }, (rule: ForwardRule) => rule.toJson())
+      }
+
+      Button('+ 新建转发规则')
+        .type(ButtonType.Capsule).width('100%').height(44).fontSize(15).fontWeight(FontWeight.Medium)
+        .backgroundColor($r('app.color.primary')).fontColor($r('app.color.on_primary'))
+        .margin({ top: 4 })
         .onClick(() => { this.openAddRule(); })
     }
     .width('100%')
-    .padding(24)
+    .padding(16)
     .margin({ bottom: 12 })
     .attributeModifier(this.cardModifier)
   }

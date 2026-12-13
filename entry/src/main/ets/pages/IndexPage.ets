@@ -181,7 +181,7 @@ struct IndexPage {
     maskColor: '#66000000'
   };
 
-  private readonly tabTitles: string[] = ['HarkForward', '转发规则', '转发历史', '设置'];
+  private readonly tabTitles: string[] = ['HarkForward', '转发', '转发历史', '设置'];
 
   aboutToAppear(): void {
     try {
@@ -500,7 +500,7 @@ struct IndexPage {
         .scale({ x: this.tabScales[0], y: this.tabScales[0] })
 
         TabContent() {
-          ForwardTab({ isActive: this.currentTab === 1, scroller: this.forwardScroller, breakpoint: this.currentBreakpoint, contentTopPad: this.contentTopPadding() })
+          ForwardTab({ isActive: this.currentTab === 1, scroller: this.forwardScroller, breakpoint: this.currentBreakpoint, contentTopPad: this.contentTopPadding(), isForwarding: this.isForwarding })
         }
         .tabBar(BottomTabBarStyle.of($r('app.media.ic_forward'), '转发')
           .labelStyle({ selectedColor: $r('app.color.primary'), unselectedColor: $r('app.color.tab_icon_inactive') })

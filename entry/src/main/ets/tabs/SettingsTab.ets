@@ -3,21 +3,15 @@ import { bundleManager, common, ConfigurationConstant, Want } from '@kit.Ability
 import { picker, fileIo } from '@kit.CoreFileKit';
 import { commentManager } from '@kit.AppGalleryKit';
 import { AppConfig } from '../models/AppConfig';
-import { PushServer } from '../models/PushServer';
-import { ServerSheet } from '../components/ServerSheet';
 import { ThemeMode } from '../utils/Constants';
 import { UiUtils } from '../utils/UiUtils';
 import { ControlMaterialModifier, MenuMaterialModifier } from '../components/MaterialModifier';
 import { deviceInfo } from '@kit.BasicServicesKit';
-import { util } from '@kit.ArkTS';
 import { PreferencesUtil } from '../utils/PreferencesUtil';
-import { BarkSender } from '../utils/BarkSender';
 import { Logger } from '../utils/Logger';
 import { LayoutUtil } from '../utils/LayoutUtil';
 import { CallForwardUtil } from '../utils/CallForwardUtil';
 import { ServerStore } from '../utils/ServerStore';
-import { AssetKeyStore } from '../utils/AssetKeyStore';
-import { serverTypeDisplayName, serverTypeBadgeColor } from '../utils/ServerTypes';
 import { THEME_OPTIONS, MATERIAL_OPTIONS } from '../utils/Labels';
 import { OPEN_SOURCE_URL } from '../utils/AboutLinks';
 import { GlassCardModifier } from '../utils/CardStyles';
@@ -32,9 +26,6 @@ export struct SettingsTab {
   @Param contentTopPad: number = LayoutUtil.TAB_CONTENT_TOP_PAD;
   @Local appConfig: AppConfig = new AppConfig();
   @Local serverStore: ServerStore = ServerStore.getInstance();
-  @Local servers: PushServer[] = [];
-  @Local isTesting: boolean = false;
-  @Local testResult: string = '';
   /**
    * 「最大历史记录数」输入框自己的内容。
    *
@@ -49,9 +40,7 @@ export struct SettingsTab {
   @Local selectedTheme: number = 0;
   @Local selectedMaterial: number = 0;
   @Local materialUnsupported: boolean = false;
-  @Local showServerSheet: boolean = false;
   @Local appVersion: string = '';
-  @Local editingServer: PushServer | null = null;
   @Local isLoading: boolean = false;
 
   private context: common.UIAbilityContext | null = null;
@@ -65,10 +54,6 @@ export struct SettingsTab {
 
   private get locked(): boolean { return this.isForwarding; }
 
-  private syncServers(): void {
-    this.servers = [...this.serverStore.servers];
-  }
-
   /** 玻璃卡片样式——复用 CardStyles 的唯一实现（@Styles 无法跨文件导出） */
   private readonly cardModifier: GlassCardModifier = new GlassCardModifier();
 
@@ -78,7 +63,6 @@ export struct SettingsTab {
       this.materialUnsupported = true;
     }
     this.serverStore.init(this.context!);
-    this.syncServers();
     this.loadConfig();
     this.loadAppVersion();
   }
@@ -86,7 +70,6 @@ export struct SettingsTab {
   @Monitor('isActive')
   onActiveChange(): void {
     if (this.isActive) {
-      this.syncServers();
       this.loadConfig();
     }
   }
@@ -214,7 +197,6 @@ export struct SettingsTab {
     this.selectedTheme = 0;
     this.selectedMaterial = 0;
     this.pendingSave = false;
-    this.syncServers();
     this.applyColorMode(ThemeMode.SYSTEM);
     this.showToast('配置已重置');
   }
@@ -226,264 +208,6 @@ export struct SettingsTab {
     } catch (e) {
       Logger.error('saveAppConfigOnly failed', e);
     }
-  }
-
-  private async testAllServers(): Promise<void> {
-    const enabledServers = this.serverStore.getEnabledServers();
-    if (enabledServers.length === 0) {
-      this.showToast('没有可用的已启用服务器');
-      return;
-    }
-    this.isTesting = true;
-    this.testResult = '';
-    try {
-      let successCount = 0;
-      let failMessages: string[] = [];
-      for (let i = 0; i < enabledServers.length; i++) {
-        const result = await BarkSender.testConnection(enabledServers[i]);
-        if (result.success) {
-          successCount++;
-        } else {
-          failMessages.push(`${enabledServers[i].name || enabledServers[i].serverUrl}: ${result.message}`);
-        }
-      }
-      if (failMessages.length === 0) {
-        this.testResult = `${successCount} 个服务器测试成功！`;
-      } else {
-        this.testResult = `${successCount} 成功, ${failMessages.length} 失败: ${failMessages.join('; ')}`;
-      }
-      this.showToast(this.testResult);
-    } catch (e) {
-      Logger.error('Connection test failed', e);
-      this.testResult = `测试失败: ${(e as Error).message}`;
-      this.showToast(this.testResult);
-    } finally {
-      this.isTesting = false;
-    }
-  }
-
-  private openAddServer(): void {
-    this.editingServer = null;
-    this.showServerSheet = true;
-  }
-
-  private openEditServer(server: PushServer): void {
-    this.editingServer = server;
-    this.showServerSheet = true;
-  }
-
-  private handleServerSaved(server: PushServer): void {
-    if (this.editingServer) {
-      this.serverStore.updateServer(server);
-    } else {
-      this.serverStore.addServer(server);
-    }
-    this.syncServers();
-    this.showToast(this.editingServer ? '服务器已更新' : '服务器已添加');
-    this.showServerSheet = false;
-  }
-
-  private handleServerSheetClose(): void {
-    this.showServerSheet = false;
-  }
-
-  private showDeleteConfirm(server: PushServer): void {
-    const displayName = server.name || server.serverUrl || '该服务器';
-    UiUtils.showConfirm(
-      this.getUIContext(),
-      '删除服务器',
-      `确定要删除「${displayName}」吗？此操作不可撤销。`,
-      '删除',
-      (): void => {
-        this.deleteServer(server);
-      },
-      true
-    );
-  }
-
-  private deleteServer(server: PushServer): void {
-    this.serverStore.removeServer(server.id);
-    this.syncServers();
-    this.showToast('已删除');
-  }
-
-  // ==================== 服务器配置导出/导入（换机备份迁移） ====================
-
-  /**
-   * 导出全部服务器配置。
-   *
-   * 导出文件是**明文敏感信息**（地址、设备密钥、Token、密码、Bark 加密密钥），
-   * 先弹确认框让用户知情，再走系统保存对话框（无需存储权限）。
-   */
-  private exportServersConfig(): void {
-    if (this.servers.length === 0) {
-      this.showToast('暂无服务器配置');
-      return;
-    }
-    UiUtils.showConfirm(
-      this.getUIContext(),
-      '导出服务器配置',
-      `将导出 ${this.servers.length} 个服务器的完整配置。文件包含服务器地址、设备密钥、Token、密码、加密密钥等敏感信息（明文），请妥善保管，避免分享给他人。`,
-      '导出',
-      (): void => {
-        this.doExportServersConfig();
-      },
-      false
-    );
-  }
-
-  private async doExportServersConfig(): Promise<void> {
-    if (!this.context) {
-      return;
-    }
-    try {
-      const parts: string[] = [];
-      for (let i = 0; i < this.servers.length; i++) {
-        const server = this.servers[i];
-        const raw: Record<string, Object> = JSON.parse(server.toJson()) as Record<string, Object>;
-        // 加密密钥仅内存态、不落盘（真实密钥存 Asset Store Kit）：
-        // 导出时按需取出附加到条目上，导入端 fromJson 读到后经既有
-        // 保存链路（syncOnSave）自动写回资产库，两侧都不需要额外的密钥搬运代码
-        if (server.isBark()) {
-          const key: string = await AssetKeyStore.loadKey(server.id);
-          if (key.length > 0) {
-            raw['encryptionKey'] = key;
-          }
-        }
-        parts.push(JSON.stringify(raw));
-      }
-      const d = new Date();
-      const exportedAt: string = `${d.getFullYear()}-${this.pad2Num(d.getMonth() + 1)}-${this.pad2Num(d.getDate())} ` +
-        `${this.pad2Num(d.getHours())}:${this.pad2Num(d.getMinutes())}:${this.pad2Num(d.getSeconds())}`;
-      const content: string = `{"app":"harmonysend-server-config","version":1,` +
-        `"exportedAt":${JSON.stringify(exportedAt)},"servers":[${parts.join(',')}]}`;
-      const saveOptions: picker.DocumentSaveOptions = new picker.DocumentSaveOptions();
-      saveOptions.newFileNames = [this.configExportFileName()];
-      const docPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker(this.context);
-      const uris: string[] = await docPicker.save(saveOptions);
-      if (!uris || uris.length === 0) {
-        return; // 用户取消保存
-      }
-      const file: fileIo.File = fileIo.openSync(uris[0], fileIo.OpenMode.READ_WRITE);
-      fileIo.writeSync(file.fd, content);
-      fileIo.closeSync(file);
-      // 只记录数量：导出内容含明文凭据，不进日志（format 脱敏只是兜底）
-      Logger.info(`Exported ${parts.length} server configs`);
-      this.showToast('导出成功');
-    } catch (e) {
-      Logger.error('Export server configs failed', e);
-      this.showToast('导出失败');
-    }
-  }
-
-  /** 导出文件名：harmonysend-servers-261030-153000.json */
-  private configExportFileName(): string {
-    const d = new Date();
-    return `harmonysend-servers-${this.pad2Num(d.getFullYear() % 100)}${this.pad2Num(d.getMonth() + 1)}${this.pad2Num(d.getDate())}` +
-      `-${this.pad2Num(d.getHours())}${this.pad2Num(d.getMinutes())}${this.pad2Num(d.getSeconds())}.json`;
-  }
-
-  private async importServersConfig(): Promise<void> {
-    if (!this.context) {
-      return;
-    }
-    try {
-      const selectOptions: picker.DocumentSelectOptions = new picker.DocumentSelectOptions();
-      selectOptions.maxSelectNumber = 1;
-      selectOptions.fileSuffixFilters = ['.json'];
-      const docPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker(this.context);
-      const uris: string[] = await docPicker.select(selectOptions);
-      if (!uris || uris.length === 0) {
-        return; // 用户取消选择
-      }
-      const file: fileIo.File = fileIo.openSync(uris[0], fileIo.OpenMode.READ_ONLY);
-      let content: string = '';
-      try {
-        // readTextSync 只接受沙箱路径，picker 返回的 URI 必须经 fd 读取
-        const stat: fileIo.Stat = fileIo.statSync(file.fd);
-        const buffer: ArrayBuffer = new ArrayBuffer(stat.size);
-        fileIo.readSync(file.fd, buffer);
-        content = util.TextDecoder.create('utf-8').decodeToString(new Uint8Array(buffer));
-      } finally {
-        fileIo.closeSync(file);
-      }
-      await this.importServersFromJson(content);
-    } catch (e) {
-      Logger.error('Import server configs failed', e);
-      this.showToast('导入失败');
-    }
-  }
-
-  /**
-   * 解析导出文件并追加导入。
-   *
-   * 语义去重：同类型服务器的身份字段（地址/密钥/Token 等）与现有
-   * 或本次已导入的任一服务器一致即视为重复跳过；id 一律重新生成
-   * （导出文件里是旧设备的 id，直接沿用可能撞上本机现有服务器）。
-   */
-  private async importServersFromJson(content: string): Promise<void> {
-    let envelope: Record<string, Object>;
-    try {
-      envelope = JSON.parse(content) as Record<string, Object>;
-    } catch (e) {
-      this.showToast('文件格式无效');
-      return;
-    }
-    const serversField: Object | undefined = envelope['servers'];
-    if (envelope['app'] !== 'harmonysend-server-config' || !Array.isArray(serversField)) {
-      this.showToast('文件格式无效');
-      return;
-    }
-    const rawServers: Object[] = serversField as Object[];
-    const existingSigs: Set<string> = new Set<string>();
-    const current: PushServer[] = this.serverStore.servers;
-    for (let i = 0; i < current.length; i++) {
-      existingSigs.add(this.serverSignature(current[i]));
-    }
-    let imported: number = 0;
-    let skippedDup: number = 0;
-    for (let i = 0; i < rawServers.length; i++) {
-      const server: PushServer = PushServer.fromJson(JSON.stringify(rawServers[i]));
-      // 畸形条目（fromJson 兜底返回空配置）：既无有效配置又无名称，直接丢弃
-      if (!server.isValid() && server.name.length === 0) {
-        continue;
-      }
-      const sig: string = this.serverSignature(server);
-      if (existingSigs.has(sig)) {
-        skippedDup++;
-        continue;
-      }
-      server.id = PushServer.generateId();
-      await this.serverStore.addServer(server);
-      existingSigs.add(sig);
-      imported++;
-    }
-    if (imported > 0) {
-      this.syncServers();
-    }
-    Logger.info(`Server config import: imported=${imported} duplicate=${skippedDup} total=${rawServers.length}`);
-    if (imported > 0) {
-      this.showToast(skippedDup > 0
-        ? `导入 ${imported} 个服务器（跳过 ${skippedDup} 个重复）`
-        : `导入 ${imported} 个服务器`);
-    } else {
-      this.showToast(skippedDup > 0 ? '均为重复配置，未导入' : '文件中没有可导入的服务器');
-    }
-  }
-
-  /** 去重签名：类型 + 各通道的身份字段，与配置无关（改名/改分组不算重复） */
-  private serverSignature(server: PushServer): string {
-    return [
-      server.type,
-      server.serverUrl,
-      server.deviceKey,
-      server.dingtalkSecret,
-      server.ggsuperToken,
-      server.feishuAppId,
-      server.feishuReceiveId,
-      server.wecomCorpId,
-      server.wecomAgentId
-    ].join('|');
   }
 
   build(): void {
@@ -507,12 +231,10 @@ export struct SettingsTab {
                 .margin({ bottom: 12 })
               }
               this.ThemeSection()
-              this.ServerSection()
               this.TemplateSection()
               this.CallForwardSection()
               this.LogSection()
               this.HistorySection()
-              this.ActionSection()
               this.AboutSection()
             }
             .width('100%')
@@ -530,14 +252,6 @@ export struct SettingsTab {
       }
       .layoutWeight(1)
 
-      ServerSheet({
-        locked: this.locked,
-        breakpoint: this.breakpoint,
-        show: this.showServerSheet,
-        editingServer: this.editingServer,
-        onSave: (server: PushServer) => { this.handleServerSaved(server); },
-        onClose: () => { this.handleServerSheetClose(); }
-      })
     }
     .width('100%')
     .height('100%')
@@ -551,189 +265,6 @@ export struct SettingsTab {
       .fontWeight(FontWeight.Medium)
       .fontColor($r('app.color.text_primary'))
       .margin({ bottom: 14 })
-  }
-
-  /**
-   * 凭据脱敏：保留首尾各 4 位，中间以 **** 代替。
-   * 仅用于列表展示防偷窥；编辑表单内仍显示完整值以便修改。
-   */
-  private maskSecret(value: string): string {
-    if (value.length === 0) {
-      return '';
-    }
-    if (value.length <= 8) {
-      return '****';
-    }
-    return value.substring(0, 4) + '****' + value.substring(value.length - 4);
-  }
-
-  /** 列表展示用的推送地址：设备凭证部分脱敏 */
-  private maskedPushUrl(server: PushServer): string {
-    const baseUrl = server.serverUrl.endsWith('/')
-      ? server.serverUrl.slice(0, -1)
-      : server.serverUrl;
-    return `${baseUrl}/${this.maskSecret(server.deviceKey)}`;
-  }
-
-  /**
-   * 列表展示用的服务器地址：Webhook 类地址本身就带令牌，需脱敏。
-   * 钉钉 https://.../robot/send?access_token=xxx、飞书 .../bot/v2/hook/xxx。
-   * 其余类型（ntfy 自建等）地址不含凭据，原样展示。
-   */
-  private maskedServerUrl(server: PushServer): string {
-    const url = server.serverUrl;
-    if (server.isDingtalk()) {
-      const marker = 'access_token=';
-      const idx = url.indexOf(marker);
-      if (idx >= 0) {
-        const end = idx + marker.length;
-        return url.substring(0, end) + this.maskSecret(url.substring(end));
-      }
-      return url;
-    }
-    if (server.isFeishu()) {
-      const marker = '/hook/';
-      const idx = url.indexOf(marker);
-      if (idx >= 0) {
-        const end = idx + marker.length;
-        return url.substring(0, end) + this.maskSecret(url.substring(end));
-      }
-      return url;
-    }
-    return url;
-  }
-
-  @Builder
-  ServerSection(): void {
-    Column() {
-      this.SectionHeader('推送服务器')
-      Text('通知去向由「转发」页的规则决定，未命中规则的通知不会转发。')
-        .fontSize(12).fontColor($r('app.color.text_tertiary')).width('100%').margin({ bottom: 10 })
-      if (this.servers.length > 0) {
-        ForEach(this.servers, (server: PushServer) => {
-          Column() {
-            Row() {
-              Column() {
-                Row() {
-                  Text(serverTypeDisplayName(server.type))
-                    .fontSize(11)
-                    .fontColor(Color.White)
-                    .fontWeight(FontWeight.Medium)
-                    .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                    .borderRadius(4)
-                    .backgroundColor(serverTypeBadgeColor(server.type))
-                    .margin({ right: 8 })
-                  if (server.enabled) {
-                    Text('已启用')
-                      .fontSize(11)
-                      .fontColor(Color.White)
-                      .fontWeight(FontWeight.Medium)
-                      .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                      .borderRadius(4)
-                      .backgroundColor($r('app.color.success'))
-                      .margin({ right: 8 })
-                  } else {
-                    Text('已停用')
-                      .fontSize(11)
-                      .fontColor($r('app.color.text_tertiary'))
-                      .fontWeight(FontWeight.Medium)
-                      .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                      .borderRadius(4)
-                      .backgroundColor($r('app.color.surface_variant'))
-                      .margin({ right: 8 })
-                  }
-                  Text(server.name ||
-                    (server.isGgsuper() ? '全能消息官方服务' : this.maskedServerUrl(server)) ||
-                    '未命名服务器')
-                    .fontSize(15)
-                    .fontColor($r('app.color.text_primary'))
-                    .fontWeight(FontWeight.Medium)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .layoutWeight(1)
-                }
-                .width('100%')
-                .alignItems(VerticalAlign.Center)
-                if (server.serverUrl) {
-                  Text(server.isBark()
-                    ? this.maskedPushUrl(server)
-                    : server.isGgsuper() && server.ggsuperToken.length > 0
-                      ? '全能消息官方服务 · Token ' + this.maskSecret(server.ggsuperToken)
-                      : this.maskedServerUrl(server))
-                    .fontSize(12)
-                    .fontColor($r('app.color.text_tertiary'))
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .margin({ top: 4 })
-                    .width('100%')
-                } else if (server.isFeishuApp() && server.feishuAppId.length > 0) {
-                  Text(server.feishuAppId + ' → ' + server.feishuReceiveId)
-                    .fontSize(12)
-                    .fontColor($r('app.color.text_tertiary'))
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .margin({ top: 4 })
-                    .width('100%')
-                }
-              }
-              .layoutWeight(1)
-              .alignItems(HorizontalAlign.Start)
-            }
-            .width('100%')
-            .alignItems(VerticalAlign.Center)
-
-            Row() {
-              Button('编辑', { buttonStyle: ButtonStyleMode.NORMAL, controlSize: ControlSize.SMALL })
-                .onClick(() => { this.openEditServer(server); })
-                .margin({ right: 8 })
-              Button('删除', { buttonStyle: ButtonStyleMode.NORMAL, role: ButtonRole.ERROR, controlSize: ControlSize.SMALL })
-                .onClick(() => { this.showDeleteConfirm(server); })
-            }
-            .width('100%')
-            .justifyContent(FlexAlign.End)
-            .margin({ top: 8 })
-          }
-          .width('100%')
-          .padding(12)
-          .borderRadius(10)
-          .backgroundColor($r('app.color.surface_variant'))
-          .margin({ bottom: 8 })
-          .opacity(server.enabled ? 1 : 0.6)
-        }, (server: PushServer) => server.toJson())
-      } else {
-        Column() {
-          Text('暂无推送服务器，点击下方添加')
-            .fontSize(14)
-            .fontColor($r('app.color.text_tertiary'))
-        }
-        .width('100%')
-        .justifyContent(FlexAlign.Center)
-        .padding(20)
-      }
-
-      Button('+ 添加服务器')
-        .type(ButtonType.Capsule).width('100%').height(44).fontSize(15).fontWeight(FontWeight.Medium)
-        .backgroundColor($r('app.color.primary')).fontColor($r('app.color.on_primary'))
-        .margin({ top: 4 })
-        .enabled(!this.locked)
-        .onClick(() => { this.openAddServer(); })
-      Row({ space: 12 }) {
-        Button('导出配置')
-          .type(ButtonType.Capsule).height(38).fontSize(14).layoutWeight(1)
-          .backgroundColor($r('app.color.primary_tint')).fontColor($r('app.color.primary'))
-          .enabled(!this.locked)
-          .onClick(() => { this.exportServersConfig(); })
-        Button('导入配置')
-          .type(ButtonType.Capsule).height(38).fontSize(14).layoutWeight(1)
-          .backgroundColor($r('app.color.surface_variant')).fontColor($r('app.color.text_secondary'))
-          .enabled(!this.locked)
-          .onClick(() => { this.importServersConfig(); })
-      }.width('100%').margin({ top: 8 })
-    }
-    .width('100%')
-    .padding(16)
-    .margin({ bottom: 12 })
-    .attributeModifier(this.cardModifier)
   }
 
   @Builder
@@ -1006,18 +537,6 @@ export struct SettingsTab {
             this.saveAppConfigOnly();
           })
       }.width('100%')
-    }
-    .width('100%').padding(16).margin({ bottom: 12 }).attributeModifier(this.cardModifier)
-  }
-
-  @Builder
-  ActionSection(): void {
-    Column() {
-      Button('测试所有服务器')
-        .type(ButtonType.Capsule).width('100%').height(44).fontSize(15).fontWeight(FontWeight.Medium)
-        .backgroundColor($r('app.color.primary_tint')).fontColor($r('app.color.primary'))
-        .enabled(!this.locked)
-        .onClick(() => { this.testAllServers(); })
     }
     .width('100%').padding(16).margin({ bottom: 12 }).attributeModifier(this.cardModifier)
   }
