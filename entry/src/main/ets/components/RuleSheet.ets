@@ -2,6 +2,8 @@ import { ForwardRule, RuleCondition, RuleField, RuleType } from '../models/Forwa
 import { PushServer } from '../models/PushServer';
 import { MaterialConfig, UiUtils } from '../utils/UiUtils';
 import {
+  CALL_EVENT_OPTIONS,
+  CALL_EVENT_VALUES,
   RULE_COMBINE_OPTIONS,
   RULE_COMBINE_VALUES,
   RULE_MODE_OPTIONS,
@@ -136,6 +138,29 @@ export struct RuleSheet {
             .backgroundColor($r('app.color.surface_variant')).fontColor($r('app.color.primary'))
             .margin({ top: 12 })
             .onClick(() => { this.addCondition(); })
+          if (this.draft.ruleType === RuleType.CALL) {
+            FormSubHeading({ text: '通话事件' })
+            FormHint({ text: '不选表示转发全部通话事件；可多选。' })
+            Flex({ wrap: FlexWrap.Wrap }) {
+              ForEach(CALL_EVENT_OPTIONS, (label: string, index: number) => {
+                Text(label)
+                  .fontSize(13)
+                  .fontColor(this.isCallEventSelected(CALL_EVENT_VALUES[index])
+                    ? $r('app.color.primary')
+                    : $r('app.color.text_secondary'))
+                  .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                  .margin({ right: 8, bottom: 8 })
+                  .borderRadius(14)
+                  .backgroundColor(this.isCallEventSelected(CALL_EVENT_VALUES[index])
+                    ? $r('app.color.primary_tint')
+                    : $r('app.color.surface_variant'))
+                  .onClick(() => { this.toggleCallEvent(CALL_EVENT_VALUES[index]); })
+              }, (label: string) => label)
+            }
+            .width('100%')
+            .margin({ top: 4 })
+          }
+
           if (this.draft.ruleType === RuleType.SMS) {
             Row() {
               Text('只转发验证码').fontSize(14).fontColor($r('app.color.text_primary')).layoutWeight(1)
@@ -159,7 +184,7 @@ export struct RuleSheet {
             .backgroundColor($r('app.color.surface_variant')).borderRadius(10)
             .padding({ left: 14, right: 14, top: 10, bottom: 10 })
             .onChange((value: string) => { this.draft.bodyTemplate = value; })
-          FormHint({ text: '变量：[app] [bundle] [title] [content] [additional] [sender] [caller] [time] [rule]，兼容 [msg] [org_content]。优先级：规则模板 > 服务器模板 > 全局模板；留空自动回退。' })
+          FormHint({ text: '变量：[app] [bundle] [title] [content] [additional] [sender] [caller] [callType] [time] [rule]，兼容 [msg] [org_content]。优先级：规则模板 > 服务器模板 > 全局模板；留空自动回退。' })
 
           FormSubHeading({ text: '转发目标' })
           Row() {
@@ -245,7 +270,7 @@ export struct RuleSheet {
       return '未添加条件：本规则会匹配所有短信。建议按发送号码或内容限定。';
     }
     if (this.draft.ruleType === RuleType.CALL) {
-      return '未添加条件：本规则会匹配所有来电。建议按来电号码限定。';
+      return '未添加条件：本规则会匹配选中的通话事件（未选事件则全部）。建议按来电号码限定。';
     }
     return '未添加条件：本规则会匹配所有应用通知。建议至少添加一个条件。';
   }
@@ -257,6 +282,7 @@ export struct RuleSheet {
     this.draft.ruleType = ruleType;
     this.draft.conditions = [];
     this.draft.codeOnly = false;
+    this.draft.callTypes = [];
   }
 
   private defaultFieldForType(ruleType: string): string {
@@ -314,6 +340,21 @@ export struct RuleSheet {
       current.splice(idx, 1);
     }
     this.draft.targetServerIds = current;
+  }
+
+  private isCallEventSelected(eventType: string): boolean {
+    return this.draft.callTypes.indexOf(eventType) >= 0;
+  }
+
+  private toggleCallEvent(eventType: string): void {
+    const current: string[] = [...this.draft.callTypes];
+    const idx: number = current.indexOf(eventType);
+    if (idx >= 0) {
+      current.splice(idx, 1);
+    } else {
+      current.push(eventType);
+    }
+    this.draft.callTypes = current;
   }
 
   private saveRule(): void {

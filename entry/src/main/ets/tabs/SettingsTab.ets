@@ -295,7 +295,7 @@ export struct SettingsTab {
           this.appConfig.bodyTemplate = value;
           this.saveAppConfigOnly();
         })
-      Text('变量：[app] [bundle] [title] [content] [additional] [sender] [caller] [time] [rule]，兼容 [msg] [org_content]')
+      Text('变量：[app] [bundle] [title] [content] [additional] [sender] [caller] [callType] [time] [rule]，兼容 [msg] [org_content]')
         .fontSize(12).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: 6 })
     }
     .width('100%').padding(16).margin({ bottom: 12 }).attributeModifier(this.cardModifier)

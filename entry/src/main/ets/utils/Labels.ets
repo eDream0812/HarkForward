@@ -4,7 +4,7 @@
  * 集中定义跨文件共用的展示文本与位置契约，避免同一概念在多个文件里
  * 各写一份字面量后静默分叉（历史上过滤选项文案、黑白名单标签均散落多处）。
  */
-import { RuleCombineMode, RuleField, RuleMatchMode, RuleType } from '../models/ForwardRule';
+import { CallEventType, RuleCombineMode, RuleField, RuleMatchMode, RuleType } from '../models/ForwardRule';
 
 /**
  * 转发历史过滤选项。
@@ -56,6 +56,21 @@ export const RULE_FIELD_OPTIONS_APP: string[] = [
 /** 短信规则匹配字段 */
 export const RULE_FIELD_VALUES_SMS: string[] = [RuleField.SENDER, RuleField.BODY];
 export const RULE_FIELD_OPTIONS_SMS: string[] = ['发送号码', '短信内容'];
+
+/** 通话事件类型值/显示名 */
+export const CALL_EVENT_VALUES: string[] = [
+  CallEventType.INCOMING,
+  CallEventType.OUTGOING,
+  CallEventType.ANSWERED,
+  CallEventType.HANGUP,
+  CallEventType.MISSED
+];
+export const CALL_EVENT_OPTIONS: string[] = ['来电', '去电', '接通', '挂断', '未接'];
+
+export function callEventLabel(eventType: string): string {
+  const idx: number = CALL_EVENT_VALUES.indexOf(eventType);
+  return idx >= 0 ? CALL_EVENT_OPTIONS[idx] : eventType;
+}
 
 /** 通话规则匹配字段 */
 export const RULE_FIELD_VALUES_CALL: string[] = [RuleField.CALLER];

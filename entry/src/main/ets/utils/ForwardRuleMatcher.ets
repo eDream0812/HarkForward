@@ -4,7 +4,8 @@ import {
   RuleCombineMode,
   RuleCondition,
   RuleField,
-  RuleMatchMode
+  RuleMatchMode,
+  RuleType
 } from '../models/ForwardRule';
 import { Logger } from './Logger';
 
@@ -17,6 +18,7 @@ export class ForwardRuleInput {
   additionalText: string = '';
   sender: string = '';
   caller: string = '';
+  callType: string = '';
 }
 
 /** 目标服务器与「最先贡献该服务器的规则」——用于规则级模板 */
@@ -113,6 +115,10 @@ export class ForwardRuleMatcher {
   }
 
   private static matchRule(rule: ForwardRule, input: ForwardRuleInput): boolean {
+    if (rule.ruleType === RuleType.CALL && rule.callTypes.length > 0
+      && rule.callTypes.indexOf(input.callType) < 0) {
+      return false;
+    }
     if (rule.conditions.length === 0) {
       return true;
     }

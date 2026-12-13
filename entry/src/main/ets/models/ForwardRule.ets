@@ -24,6 +24,15 @@ export class RuleType {
   static readonly CALL: string = 'call';
 }
 
+/** 通话事件类型（规则可多选；空表示全部） */
+export class CallEventType {
+  static readonly INCOMING: string = 'incoming';
+  static readonly OUTGOING: string = 'outgoing';
+  static readonly ANSWERED: string = 'answered';
+  static readonly HANGUP: string = 'hangup';
+  static readonly MISSED: string = 'missed';
+}
+
 /** 规则匹配方式字面值的唯一真相（与界面下拉选项顺序解耦） */
 export class RuleMatchMode {
   static readonly CONTAINS: string = 'contains';
@@ -105,6 +114,8 @@ export class ForwardRule {
   @Trace bodyTemplate: string = '';
   /** 短信规则专用：命中后只转发平台名 + 验证码 */
   @Trace codeOnly: boolean = false;
+  /** 通话规则专用：要转发的事件类型；空表示全部 */
+  @Trace callTypes: string[] = [];
 
   constructor() {
     this.id = ForwardRule.generateId();
@@ -127,7 +138,7 @@ export class ForwardRule {
       `"targetServerIds":${JSON.stringify(this.targetServerIds)},` +
       `"titleTemplate":${JSON.stringify(this.titleTemplate)},` +
       `"bodyTemplate":${JSON.stringify(this.bodyTemplate)},` +
-      `"codeOnly":${this.codeOnly}}`;
+      `"codeOnly":${this.codeOnly},"callTypes":${JSON.stringify(this.callTypes)}}`;
   }
 
   static fromJson(jsonStr: string): ForwardRule {
@@ -144,6 +155,7 @@ export class ForwardRule {
       rule.titleTemplate = (obj['titleTemplate'] as string) ?? rule.titleTemplate;
       rule.bodyTemplate = (obj['bodyTemplate'] as string) ?? rule.bodyTemplate;
       rule.codeOnly = (obj['codeOnly'] as boolean) ?? rule.codeOnly;
+      rule.callTypes = (obj['callTypes'] as string[]) ?? rule.callTypes;
 
       const rawConditions = obj['conditions'] as Object[] | undefined;
       if (rawConditions && Array.isArray(rawConditions)) {

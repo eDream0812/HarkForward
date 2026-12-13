@@ -1,6 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { AppConfig } from '../models/AppConfig';
-import { ForwardRule, RuleCondition, RuleType } from '../models/ForwardRule';
+import { CallEventType, ForwardRule, RuleCondition, RuleType } from '../models/ForwardRule';
 import { PushServer } from '../models/PushServer';
 import { ForwardRuleStore } from '../utils/ForwardRuleStore';
 import { ServerStore } from '../utils/ServerStore';
@@ -14,9 +14,12 @@ import { RuleSheet } from '../components/RuleSheet';
 import { ServerManagerSection } from '../components/ServerManagerSection';
 import { GlassCardModifier } from '../utils/CardStyles';
 import {
+  CALL_EVENT_OPTIONS,
+  CALL_EVENT_VALUES,
   RULE_COMBINE_VALUES,
   RULE_TYPE_OPTIONS,
   RULE_TYPE_VALUES,
+  callEventLabel,
   ruleFieldLabel,
   ruleModeLabel,
   ruleTypeLabel
@@ -46,6 +49,7 @@ export struct ForwardTab {
   @Local testResultDetail: string = '';
   @Local testResultSuccess: boolean = false;
   @Local isTestingRuleSending: boolean = false;
+  @Local testCallType: string = CallEventType.INCOMING;
 
   private context: common.UIAbilityContext | null = null;
   private readonly cardModifier: GlassCardModifier = new GlassCardModifier();
@@ -149,6 +153,7 @@ export struct ForwardTab {
     this.testResultDetail = '';
     this.testResultSuccess = false;
     this.isTestingRuleSending = false;
+    this.testCallType = CallEventType.INCOMING;
     this.showTestSheet = true;
   }
 
@@ -204,9 +209,10 @@ export struct ForwardTab {
       input.body = this.testContentInput;
     } else if (rule.ruleType === RuleType.CALL) {
       input.caller = appInput;
-      input.title = '来电提醒';
-      input.body = appInput.length > 0 ? `${appInput} 正在来电` : '您的设备正在响铃';
-      input.appName = '来电提醒';
+      input.callType = this.testCallType;
+      input.title = this.testCallTitle(this.testCallType);
+      input.body = this.testCallBody(this.testCallType, appInput);
+      input.appName = '通话';
     } else {
       input.appName = appInput;
       input.bundleName = appInput;
@@ -247,6 +253,7 @@ export struct ForwardTab {
         templateContext.additionalText = '';
         templateContext.sender = input.sender;
         templateContext.caller = input.caller;
+        templateContext.callType = rule.ruleType === RuleType.CALL ? callEventLabel(this.testCallType) : '';
         templateContext.ruleName = rule.name;
         templateContext.receiveTime = Date.now();
         const rendered: RenderedMessage = MessageTemplate.resolve(
@@ -261,7 +268,7 @@ export struct ForwardTab {
           input.body
         );
         const sendAppName: string = rule.ruleType === RuleType.CALL
-          ? '来电提醒'
+          ? '通话'
           : (rule.ruleType === RuleType.SMS ? '短信' : input.appName);
         tasks.push(BarkSender.send(
           targets[i], rendered.title, rendered.body, sendAppName,
@@ -296,6 +303,39 @@ export struct ForwardTab {
     } finally {
       this.isTestingRuleSending = false;
     }
+  }
+
+  private testCallTitle(eventType: string): string {
+    if (eventType === CallEventType.OUTGOING) {
+      return '去电提醒';
+    }
+    if (eventType === CallEventType.ANSWERED) {
+      return '通话接通';
+    }
+    if (eventType === CallEventType.HANGUP) {
+      return '通话结束';
+    }
+    if (eventType === CallEventType.MISSED) {
+      return '未接来电';
+    }
+    return '来电提醒';
+  }
+
+  private testCallBody(eventType: string, phoneNumber: string): string {
+    const numberText: string = phoneNumber.length > 0 ? phoneNumber : '未知号码';
+    if (eventType === CallEventType.OUTGOING) {
+      return phoneNumber.length > 0 ? `正在呼叫 ${phoneNumber}` : '正在拨出电话';
+    }
+    if (eventType === CallEventType.ANSWERED) {
+      return `${numberText} 的通话已接通`;
+    }
+    if (eventType === CallEventType.HANGUP) {
+      return `${numberText} 的通话已结束`;
+    }
+    if (eventType === CallEventType.MISSED) {
+      return `${numberText} 的来电未接`;
+    }
+    return phoneNumber.length > 0 ? `${phoneNumber} 正在来电` : '您的设备正在响铃';
   }
 
   private testingType(): string {
@@ -365,13 +405,20 @@ export struct ForwardTab {
   }
 
   private conditionSummary(rule: ForwardRule): string {
-    if (rule.conditions.length === 0) {
-      return '无条件（匹配所有通知）';
-    }
     const parts: string[] = [];
+    if (rule.ruleType === RuleType.CALL && rule.callTypes.length > 0) {
+      const events: string[] = [];
+      for (let i = 0; i < rule.callTypes.length; i++) {
+        events.push(callEventLabel(rule.callTypes[i]));
+      }
+      parts.push(`通话事件：${events.join('/')}`);
+    }
     for (let i = 0; i < rule.conditions.length; i++) {
       const cond: RuleCondition = rule.conditions[i];
       parts.push(`${ruleFieldLabel(cond.field)} ${ruleModeLabel(cond.mode)} ${cond.value}`);
+    }
+    if (parts.length === 0) {
+      return '无条件（匹配全部）';
     }
     const joiner: string = rule.combineMode === RULE_COMBINE_VALUES[1] ? ' 或 ' : ' 且 ';
     return parts.join(joiner);
@@ -546,6 +593,28 @@ export struct ForwardTab {
             .backgroundColor($r('app.color.surface_variant')).borderRadius(10)
             .padding({ left: 14, right: 14 })
             .onChange((value: string) => { this.testAppInput = value; })
+
+          if (this.testingType() === RuleType.CALL) {
+            Text('通话类型')
+              .fontSize(13).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: 14, bottom: 6 })
+            Flex({ wrap: FlexWrap.Wrap }) {
+              ForEach(CALL_EVENT_OPTIONS, (label: string, index: number) => {
+                Text(label)
+                  .fontSize(13)
+                  .fontColor(this.testCallType === CALL_EVENT_VALUES[index]
+                    ? $r('app.color.primary')
+                    : $r('app.color.text_secondary'))
+                  .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                  .margin({ right: 8, bottom: 8 })
+                  .borderRadius(14)
+                  .backgroundColor(this.testCallType === CALL_EVENT_VALUES[index]
+                    ? $r('app.color.primary_tint')
+                    : $r('app.color.surface_variant'))
+                  .onClick(() => { this.testCallType = CALL_EVENT_VALUES[index] ?? CallEventType.INCOMING; })
+              }, (label: string) => label)
+            }
+            .width('100%')
+          }
 
           if (this.testingType() === RuleType.APP) {
             Text('通知标题')
