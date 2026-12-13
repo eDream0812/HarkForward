@@ -12,6 +12,7 @@ import {
 import { MaterialConfig } from '../utils/UiUtils';
 import { ControlMaterialModifier, MenuMaterialModifier } from './MaterialModifier';
 import { FormField, FormSelectField, FormStaticField, FormHint, FormSubHeading } from './FormFields';
+import { TemplateEditor } from './TemplateEditor';
 
 @ComponentV2
 export struct ServerSheet {
@@ -380,20 +381,15 @@ export struct ServerSheet {
           }
 
           FormSubHeading({ text: '自定义消息模板' })
-          FormField({
-            label: '标题模板（可选）', placeholder: '如：[app] · [title]',
-            text: this.draft.titleTemplate, password: false, editable: !this.locked,
-            onChange: (value: string) => { this.draft.titleTemplate = value; }
+          TemplateEditor({
+            title: this.draft.titleTemplate,
+            body: this.draft.bodyTemplate,
+            templateType: 'all',
+            fieldKey: 'server',
+            editable: !this.locked,
+            onTitleChange: (value: string) => { this.draft.titleTemplate = value; },
+            onBodyChange: (value: string) => { this.draft.bodyTemplate = value; }
           })
-          Text('内容模板（可选）')
-            .fontSize(13).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: 14, bottom: 6 })
-          TextArea({ text: this.draft.bodyTemplate, placeholder: '如：[title]\n[content]' })
-            .width('100%').height(90).fontSize(14)
-            .backgroundColor($r('app.color.surface_variant')).borderRadius(10)
-            .padding({ left: 14, right: 14, top: 10, bottom: 10 })
-            .enabled(!this.locked)
-            .onChange((value: string) => { this.draft.bodyTemplate = value; })
-          FormHint({ text: '通用变量：[time] [rule]；应用：[app] [bundle] [title] [content] [additional]；短信：[sender] [content]；通话：[caller] [callType]。规则模板可按类型覆盖。优先级：规则模板 > 本服务器模板 > 全局模板；留空自动回退。' })
 
           if (this.draft.isBark() || this.draft.isHotify() || this.draft.isNtfy()) {
             FormSubHeading({ text: this.draft.isNtfy() ? '推送参数 (ntfy)' : '推送参数' })

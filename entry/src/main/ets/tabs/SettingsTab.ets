@@ -6,6 +6,7 @@ import { AppConfig } from '../models/AppConfig';
 import { ThemeMode } from '../utils/Constants';
 import { UiUtils } from '../utils/UiUtils';
 import { ControlMaterialModifier, MenuMaterialModifier } from '../components/MaterialModifier';
+import { TemplateEditor } from '../components/TemplateEditor';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { PreferencesUtil } from '../utils/PreferencesUtil';
 import { Logger } from '../utils/Logger';
@@ -271,32 +272,23 @@ export struct SettingsTab {
       this.SectionHeader('全局消息模板')
       Text('所有通知默认使用这里的模板；规则模板和服务器模板可逐级覆盖，留空则继续向下回退。')
         .fontSize(12).fontColor($r('app.color.text_tertiary')).width('100%').margin({ bottom: 10 })
-      Text('标题模板')
-        .fontSize(13).fontColor($r('app.color.text_tertiary')).width('100%').margin({ bottom: 6 })
-      TextInput({ text: this.globalTitleTemplate, placeholder: '如：[app] · [title]' })
-        .width('100%').height(44).fontSize(14)
-        .backgroundColor($r('app.color.surface_variant')).borderRadius(10)
-        .padding({ left: 14, right: 14 })
-        .enabled(!this.locked)
-        .onChange((value: string) => {
+      TemplateEditor({
+        title: this.globalTitleTemplate,
+        body: this.globalBodyTemplate,
+        templateType: 'all',
+        fieldKey: 'global',
+        editable: !this.locked,
+        onTitleChange: (value: string) => {
           this.globalTitleTemplate = value;
           this.appConfig.titleTemplate = value;
           this.saveAppConfigOnly();
-        })
-      Text('内容模板')
-        .fontSize(13).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: 14, bottom: 6 })
-      TextArea({ text: this.globalBodyTemplate, placeholder: '如：[title]\n[content]' })
-        .width('100%').height(90).fontSize(14)
-        .backgroundColor($r('app.color.surface_variant')).borderRadius(10)
-        .padding({ left: 14, right: 14, top: 10, bottom: 10 })
-        .enabled(!this.locked)
-        .onChange((value: string) => {
+        },
+        onBodyChange: (value: string) => {
           this.globalBodyTemplate = value;
           this.appConfig.bodyTemplate = value;
           this.saveAppConfigOnly();
-        })
-      Text('通用变量：[time] [rule]；应用：[app] [bundle] [title] [content] [additional]；短信：[sender] [content]；通话：[caller] [callType]。规则模板可按类型覆盖')
-        .fontSize(12).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: 6 })
+        }
+      })
     }
     .width('100%').padding(16).margin({ bottom: 12 }).attributeModifier(this.cardModifier)
   }
