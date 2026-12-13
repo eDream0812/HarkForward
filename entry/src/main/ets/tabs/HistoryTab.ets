@@ -1,8 +1,11 @@
 import { common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { NotificationRecord } from '../models/NotificationRecord';
+import { PushServer } from '../models/PushServer';
 import { NotificationHistoryManager } from '../utils/NotificationHistoryManager';
 import { PreferencesUtil } from '../utils/PreferencesUtil';
+import { BarkSender, BarkSendResult } from '../utils/BarkSender';
+import { MessageTemplate, RenderedMessage, TemplateContext } from '../utils/MessageTemplate';
 import { Logger } from '../utils/Logger';
 import { LayoutUtil } from '../utils/LayoutUtil';
 import { UiUtils, MaterialConfig } from '../utils/UiUtils';
@@ -21,6 +24,7 @@ export struct HistoryTab {
   @Local selectedRecord: NotificationRecord | null = null;
   @Local showDetail: boolean = false;
   @Local isRefreshing: boolean = false;
+  @Local isResending: boolean = false;
   @Local pullOffset: number = 0;
   @Local filteredRecords: NotificationRecord[] = [];
 
@@ -152,6 +156,107 @@ export struct HistoryTab {
   private showRecordDetail(record: NotificationRecord): void {
     this.selectedRecord = record;
     this.showDetail = true;
+  }
+
+  /**
+   * 手动重发一条历史通知。
+   * 与扩展进程的转发逻辑保持一致：按当前全局/服务器模板渲染，发往所有已启用的服务器。
+   * 重发结果回写到同一条历史记录（不新建记录），详情页内实时生效。
+   */
+  private async resendRecord(record: NotificationRecord): Promise<void> {
+    if (this.isResending) {
+      return;
+    }
+    this.isResending = true;
+    try {
+      await PreferencesUtil.refreshStore(this.context!);
+      const appConfig = await PreferencesUtil.getAppConfig(this.context!);
+      const servers: PushServer[] = (await PreferencesUtil.getPushServers(this.context!))
+        .filter((server: PushServer): boolean => server.isUsable());
+      if (servers.length === 0) {
+        this.showToast('没有可用的推送服务器');
+        return;
+      }
+
+      const defaultTitle: string = record.title;
+      let defaultBody: string = record.body;
+      if (record.additionalText && record.additionalText.length > 0) {
+        defaultBody = `${defaultBody}\n${record.additionalText}`;
+      }
+
+      const tasks: Promise<BarkSendResult>[] = [];
+      for (let i = 0; i < servers.length; i++) {
+        const server: PushServer = servers[i];
+        const templateContext = new TemplateContext();
+        templateContext.appName = record.appName;
+        templateContext.bundleName = record.bundleName;
+        templateContext.title = record.title;
+        templateContext.body = record.body;
+        templateContext.additionalText = record.additionalText;
+        templateContext.receiveTime = record.receiveTime;
+        const rendered: RenderedMessage = MessageTemplate.resolve(
+          appConfig.titleTemplate,
+          appConfig.bodyTemplate,
+          server.titleTemplate,
+          server.bodyTemplate,
+          '',
+          '',
+          templateContext,
+          defaultTitle,
+          defaultBody
+        );
+        tasks.push(
+          BarkSender.send(server, rendered.title, rendered.body, record.appName, false, !rendered.titleCustom)
+        );
+      }
+
+      const results: BarkSendResult[] = await Promise.all(tasks);
+      let successCount: number = 0;
+      let lastError: string = '';
+      let firstResponse: string = '';
+      for (let i = 0; i < results.length; i++) {
+        if (results[i].success) {
+          successCount++;
+          if (firstResponse.length === 0) {
+            firstResponse = results[i].responseBody;
+          }
+        } else {
+          lastError = results[i].message;
+        }
+      }
+
+      if (successCount > 0) {
+        await NotificationHistoryManager.updateRecord(
+          record.id,
+          RecordStatus.SUCCESS,
+          `重发成功（${successCount}/${servers.length} 个服务器）`,
+          firstResponse,
+          this.context!
+        );
+        this.showToast(`重发成功（${successCount}/${servers.length}）`);
+      } else {
+        await NotificationHistoryManager.updateRecord(
+          record.id,
+          RecordStatus.FAILED,
+          lastError.length > 0 ? lastError : '重发失败',
+          '',
+          this.context!
+        );
+        this.showToast('重发失败');
+      }
+
+      await this.loadData();
+      const refreshed: NotificationRecord | undefined =
+        this.records.find((item: NotificationRecord): boolean => item.id === record.id);
+      if (refreshed !== undefined) {
+        this.selectedRecord = refreshed;
+      }
+    } catch (e) {
+      Logger.error('Resend notification failed', e);
+      this.showToast('重发失败，请重试');
+    } finally {
+      this.isResending = false;
+    }
   }
 
   private appNameMaxWidth(): number {
@@ -375,13 +480,29 @@ export struct HistoryTab {
         .edgeEffect(EdgeEffect.Spring)
         .align(Alignment.TopStart)
         Divider().color($r('app.color.divider')).margin({ top: 8 })
-        Button('删除此记录', { buttonStyle: ButtonStyleMode.EMPHASIZED, role: ButtonRole.ERROR })
-          .width('100%')
-          .height(44)
-          .margin({ top: 12 })
-          .onClick(() => {
-            this.deleteRecord(this.selectedRecord!.id);
-          })
+        Row({ space: 12 }) {
+          Button(this.isResending ? '重发中...' : '重发通知', { buttonStyle: ButtonStyleMode.NORMAL })
+            .layoutWeight(1)
+            .height(44)
+            .enabled(!this.isResending)
+            .onClick(() => {
+              const record: NotificationRecord | null = this.selectedRecord;
+              if (record !== null) {
+                this.resendRecord(record);
+              }
+            })
+          Button('删除此记录', { buttonStyle: ButtonStyleMode.EMPHASIZED, role: ButtonRole.ERROR })
+            .layoutWeight(1)
+            .height(44)
+            .onClick(() => {
+              const record: NotificationRecord | null = this.selectedRecord;
+              if (record !== null) {
+                this.deleteRecord(record.id);
+              }
+            })
+        }
+        .width('100%')
+        .margin({ top: 12 })
       }
     }
     .width('100%')
