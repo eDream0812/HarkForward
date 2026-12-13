@@ -1,6 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { AppConfig } from '../models/AppConfig';
-import { ForwardRule, RuleCondition } from '../models/ForwardRule';
+import { ForwardRule, RuleCondition, RuleType } from '../models/ForwardRule';
 import { PushServer } from '../models/PushServer';
 import { ForwardRuleStore } from '../utils/ForwardRuleStore';
 import { ServerStore } from '../utils/ServerStore';
@@ -15,9 +15,13 @@ import { ServerManagerSection } from '../components/ServerManagerSection';
 import { GlassCardModifier } from '../utils/CardStyles';
 import {
   RULE_COMBINE_VALUES,
+  RULE_TYPE_OPTIONS,
+  RULE_TYPE_VALUES,
   ruleFieldLabel,
-  ruleModeLabel
+  ruleModeLabel,
+  ruleTypeLabel
 } from '../utils/Labels';
+
 
 @ComponentV2
 export struct ForwardTab {
@@ -30,6 +34,7 @@ export struct ForwardTab {
   @Local serverStore: ServerStore = ServerStore.getInstance();
   @Local rules: ForwardRule[] = [];
   @Local servers: PushServer[] = [];
+  @Local activeRuleType: string = RuleType.APP;
   @Local showRuleSheet: boolean = false;
   @Local editingRule: ForwardRule | null = null;
   @Local showTestSheet: boolean = false;
@@ -92,6 +97,7 @@ export struct ForwardTab {
   }
 
   private handleRuleSaved(rule: ForwardRule): void {
+    this.activeRuleType = rule.ruleType;
     if (this.editingRule) {
       this.ruleStore.updateRule(rule).then(() => {
         this.syncState();
@@ -169,26 +175,50 @@ export struct ForwardTab {
     if (!this.testingRule || this.isTestingRuleSending) {
       return;
     }
-    if (this.testTitleInput.trim().length === 0 && this.testContentInput.trim().length === 0) {
-        this.testResultSuccess = false;
+    const rule: ForwardRule = this.testingRule;
+    const appInput: string = this.testAppInput.trim();
+    if (rule.ruleType === RuleType.CALL && appInput.length === 0) {
+      this.testResultSuccess = false;
+      this.testResultText = '请输入来电号码';
+      this.testResultDetail = '通话规则测试需要模拟一个来电号码。';
+      return;
+    }
+    if (rule.ruleType === RuleType.SMS && this.testContentInput.trim().length === 0) {
+      this.testResultSuccess = false;
+      this.testResultText = '请输入短信内容';
+      this.testResultDetail = '短信规则测试需要模拟一条短信内容。';
+      return;
+    }
+    if (rule.ruleType === RuleType.APP
+      && this.testTitleInput.trim().length === 0 && this.testContentInput.trim().length === 0) {
+      this.testResultSuccess = false;
       this.testResultText = '请输入通知标题或通知内容';
       this.testResultDetail = '测试需要实际发送请求，至少填写标题或内容。';
       return;
     }
 
-    const rule: ForwardRule = this.testingRule;
     const input = new ForwardRuleInput();
-    input.appName = this.testAppInput.trim();
-    input.bundleName = this.testAppInput.trim();
-    input.title = this.testTitleInput;
-    input.body = this.testContentInput;
-    input.additionalText = '';
+    if (rule.ruleType === RuleType.SMS) {
+      input.sender = appInput;
+      input.title = appInput;
+      input.body = this.testContentInput;
+    } else if (rule.ruleType === RuleType.CALL) {
+      input.caller = appInput;
+      input.title = '来电提醒';
+      input.body = appInput.length > 0 ? `${appInput} 正在来电` : '您的设备正在响铃';
+      input.appName = '来电提醒';
+    } else {
+      input.appName = appInput;
+      input.bundleName = appInput;
+      input.title = this.testTitleInput;
+      input.body = this.testContentInput;
+    }
 
     const matched: boolean = ForwardRuleMatcher.testRule(rule, input);
     this.testResultSuccess = false;
     if (!matched) {
       this.testResultText = '规则未命中';
-      this.testResultDetail = '输入的应用、标题或内容不满足该规则的匹配条件，不会发送请求。';
+      this.testResultDetail = '输入的模拟内容不满足该规则的匹配条件，不会发送请求。';
       return;
     }
     const targets: PushServer[] = this.usableTargets(rule);
@@ -215,6 +245,8 @@ export struct ForwardTab {
         templateContext.title = input.title;
         templateContext.body = input.body;
         templateContext.additionalText = '';
+        templateContext.sender = input.sender;
+        templateContext.caller = input.caller;
         templateContext.ruleName = rule.name;
         templateContext.receiveTime = Date.now();
         const rendered: RenderedMessage = MessageTemplate.resolve(
@@ -228,8 +260,12 @@ export struct ForwardTab {
           input.title,
           input.body
         );
+        const sendAppName: string = rule.ruleType === RuleType.CALL
+          ? '来电提醒'
+          : (rule.ruleType === RuleType.SMS ? '短信' : input.appName);
         tasks.push(BarkSender.send(
-          targets[i], rendered.title, rendered.body, input.appName, false, !rendered.titleCustom
+          targets[i], rendered.title, rendered.body, sendAppName,
+          rule.ruleType === RuleType.CALL, !rendered.titleCustom
         ));
       }
       const results: BarkSendResult[] = await Promise.all(tasks);
@@ -260,6 +296,62 @@ export struct ForwardTab {
     } finally {
       this.isTestingRuleSending = false;
     }
+  }
+
+  private testingType(): string {
+    return this.testingRule ? this.testingRule.ruleType : RuleType.APP;
+  }
+
+  private testSourceLabel(): string {
+    if (this.testingType() === RuleType.SMS) {
+      return '发送号码';
+    }
+    if (this.testingType() === RuleType.CALL) {
+      return '来电号码';
+    }
+    return '应用（名称或包名）';
+  }
+
+  private testSourcePlaceholder(): string {
+    if (this.testingType() === RuleType.SMS) {
+      return '如：10690000';
+    }
+    if (this.testingType() === RuleType.CALL) {
+      return '如：13800138000';
+    }
+    return '如：短信 / com.ohos.mms';
+  }
+
+  private testContentLabel(): string {
+    return this.testingType() === RuleType.SMS ? '短信内容' : '通知内容';
+  }
+
+  private testContentPlaceholder(): string {
+    return this.testingType() === RuleType.SMS ? '输入短信内容' : '输入通知内容';
+  }
+
+  private rulesForActiveType(): ForwardRule[] {
+    return this.rules.filter((rule: ForwardRule): boolean => rule.ruleType === this.activeRuleType);
+  }
+
+  private ruleCountByType(ruleType: string): number {
+    let count: number = 0;
+    for (let i = 0; i < this.rules.length; i++) {
+      if (this.rules[i].ruleType === ruleType) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  private emptyTitleForType(): string {
+    if (this.activeRuleType === RuleType.SMS) {
+      return '还没有短信规则';
+    }
+    if (this.activeRuleType === RuleType.CALL) {
+      return '还没有通话规则';
+    }
+    return '还没有应用通知规则';
   }
 
   private enabledCount(): number {
@@ -333,6 +425,7 @@ export struct ForwardTab {
         editingRule: this.editingRule,
         servers: this.servers,
         breakpoint: this.breakpoint,
+        defaultRuleType: this.activeRuleType,
         onSave: (rule: ForwardRule) => { this.handleRuleSaved(rule); },
         onClose: () => { this.handleSheetClose(); }
       })
@@ -360,23 +453,58 @@ export struct ForwardTab {
   }
 
   @Builder
+  RuleTypeSegments(): void {
+    Row() {
+      ForEach(RULE_TYPE_OPTIONS, (label: string, index: number) => {
+        Text(label)
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.activeRuleType === RULE_TYPE_VALUES[index]
+            ? $r('app.color.on_primary')
+            : $r('app.color.text_secondary'))
+          .textAlign(TextAlign.Center)
+          .layoutWeight(1)
+          .height(36)
+          .borderRadius(18)
+          .backgroundColor(this.activeRuleType === RULE_TYPE_VALUES[index]
+            ? $r('app.color.primary')
+            : Color.Transparent)
+          .onClick(() => {
+            this.activeRuleType = RULE_TYPE_VALUES[index] ?? RuleType.APP;
+          })
+      }, (label: string) => label)
+    }
+    .width('100%')
+    .padding(4)
+    .borderRadius(20)
+    .backgroundColor($r('app.color.surface_variant'))
+    .margin({ bottom: 12 })
+  }
+
+  @Builder
   RulesSection(): void {
     Column() {
       Row() {
         Text('转发规则')
           .fontSize(15).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
           .layoutWeight(1)
-        Text(`${this.rules.length} 条 · 启用 ${this.enabledCount()} 条`)
+        Text(`${this.ruleCountByType(RuleType.APP)} 应用 · ${this.ruleCountByType(RuleType.SMS)} 短信 · ${this.ruleCountByType(RuleType.CALL)} 通话`)
           .fontSize(12).fontColor($r('app.color.text_tertiary'))
       }.width('100%')
-      Text('通知只有命中规则才会转发；一条通知可同时命中多条规则，目标服务器取并集并去重。')
+      Text('规则只看当前类型；应用通知、短信、通话使用各自的条件。一条通知可命中多条同类型规则，目标服务器取并集并去重。')
         .fontSize(12).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: 6, bottom: 12 })
 
-      if (this.rules.length === 0) {
+      this.RuleTypeSegments()
+
+      if (this.rulesForActiveType().length === 0) {
         Column() {
-          Text('还没有转发规则')
+          Text(this.emptyTitleForType())
             .fontSize(15).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
-          Text('当前不会转发任何通知。新建一条规则后，命中规则的通知才会发送到指定服务器。')
+          Text(this.activeRuleType === RuleType.APP
+            ? '当前没有应用通知规则。新建后，只有命中条件的应用通知才会转发。'
+            : this.activeRuleType === RuleType.SMS
+              ? '当前没有短信规则。短信会按发送号码和内容匹配，不会走应用规则。'
+              : '当前没有通话规则。新建后才会注册来电监听，并按规则目标发送提醒。')
             .fontSize(13).fontColor($r('app.color.text_tertiary')).textAlign(TextAlign.Center)
             .width('100%').margin({ top: 8 }).lineHeight(20)
         }
@@ -386,12 +514,12 @@ export struct ForwardTab {
         .backgroundColor($r('app.color.surface_variant'))
         .margin({ bottom: 8 })
       } else {
-        ForEach(this.rules, (rule: ForwardRule) => {
+        ForEach(this.rulesForActiveType(), (rule: ForwardRule) => {
           this.RuleCard(rule)
         }, (rule: ForwardRule) => rule.toJson())
       }
 
-      Button('+ 新建转发规则')
+      Button(`+ 新建${ruleTypeLabel(this.activeRuleType)}规则`)
         .type(ButtonType.Capsule).width('100%').height(44).fontSize(15).fontWeight(FontWeight.Medium)
         .backgroundColor($r('app.color.primary')).fontColor($r('app.color.on_primary'))
         .margin({ top: 4 })
@@ -411,29 +539,33 @@ export struct ForwardTab {
           Text('模拟一条通知并检查是否命中当前规则；命中后会实际向规则的目标服务器发送请求。')
             .fontSize(12).fontColor($r('app.color.text_tertiary')).width('100%').lineHeight(18)
 
-          Text('应用（名称或包名）')
+          Text(this.testSourceLabel())
             .fontSize(13).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: 16, bottom: 6 })
-          TextInput({ text: this.testAppInput, placeholder: '如：短信 / com.ohos.mms' })
+          TextInput({ text: this.testAppInput, placeholder: this.testSourcePlaceholder() })
             .width('100%').height(44).fontSize(14)
             .backgroundColor($r('app.color.surface_variant')).borderRadius(10)
             .padding({ left: 14, right: 14 })
             .onChange((value: string) => { this.testAppInput = value; })
 
-          Text('通知标题')
-            .fontSize(13).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: 14, bottom: 6 })
-          TextInput({ text: this.testTitleInput, placeholder: '输入通知标题' })
-            .width('100%').height(44).fontSize(14)
-            .backgroundColor($r('app.color.surface_variant')).borderRadius(10)
-            .padding({ left: 14, right: 14 })
-            .onChange((value: string) => { this.testTitleInput = value; })
+          if (this.testingType() === RuleType.APP) {
+            Text('通知标题')
+              .fontSize(13).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: 14, bottom: 6 })
+            TextInput({ text: this.testTitleInput, placeholder: '输入通知标题' })
+              .width('100%').height(44).fontSize(14)
+              .backgroundColor($r('app.color.surface_variant')).borderRadius(10)
+              .padding({ left: 14, right: 14 })
+              .onChange((value: string) => { this.testTitleInput = value; })
+          }
 
-          Text('通知内容')
-            .fontSize(13).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: 14, bottom: 6 })
-          TextArea({ text: this.testContentInput, placeholder: '输入通知内容' })
-            .width('100%').height(100).fontSize(14)
-            .backgroundColor($r('app.color.surface_variant')).borderRadius(10)
-            .padding({ left: 14, right: 14, top: 10, bottom: 10 })
-            .onChange((value: string) => { this.testContentInput = value; })
+          if (this.testingType() !== RuleType.CALL) {
+            Text(this.testContentLabel())
+              .fontSize(13).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: 14, bottom: 6 })
+            TextArea({ text: this.testContentInput, placeholder: this.testContentPlaceholder() })
+              .width('100%').height(100).fontSize(14)
+              .backgroundColor($r('app.color.surface_variant')).borderRadius(10)
+              .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+              .onChange((value: string) => { this.testContentInput = value; })
+          }
 
           Button(this.isTestingRuleSending ? '发送中...' : '测试并发送')
             .type(ButtonType.Capsule).width('100%').height(44).fontSize(15).fontWeight(FontWeight.Medium)
@@ -489,6 +621,12 @@ export struct ForwardTab {
       Row() {
         Column() {
           Row() {
+            Text(ruleTypeLabel(rule.ruleType))
+              .fontSize(11).fontColor($r('app.color.primary'))
+              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+              .borderRadius(4)
+              .backgroundColor($r('app.color.primary_tint'))
+              .margin({ right: 8 })
             Text(rule.name.length > 0 ? rule.name : '未命名规则')
               .fontSize(15).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)

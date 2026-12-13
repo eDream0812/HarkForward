@@ -10,6 +10,8 @@ export class TemplateContext {
   title: string = '';
   body: string = '';
   additionalText: string = '';
+  sender: string = '';
+  caller: string = '';
   ruleName: string = '';
   /** 接收时间戳（ms），0 表示使用当前时间 */
   receiveTime: number = 0;
@@ -38,6 +40,8 @@ export class MessageTemplate {
     out = out.split('[msg]').join(context.body);
     out = out.split('[org_content]').join(context.body);
     out = out.split('[additional]').join(context.additionalText);
+    out = out.split('[sender]').join(context.sender);
+    out = out.split('[caller]').join(context.caller);
     out = out.split('[time]').join(timeText);
     out = out.split('[rule]').join(context.ruleName);
     return out;

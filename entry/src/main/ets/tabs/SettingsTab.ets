@@ -10,7 +10,6 @@ import { deviceInfo } from '@kit.BasicServicesKit';
 import { PreferencesUtil } from '../utils/PreferencesUtil';
 import { Logger } from '../utils/Logger';
 import { LayoutUtil } from '../utils/LayoutUtil';
-import { CallForwardUtil } from '../utils/CallForwardUtil';
 import { ServerStore } from '../utils/ServerStore';
 import { THEME_OPTIONS, MATERIAL_OPTIONS } from '../utils/Labels';
 import { OPEN_SOURCE_URL } from '../utils/AboutLinks';
@@ -232,7 +231,6 @@ export struct SettingsTab {
               }
               this.ThemeSection()
               this.TemplateSection()
-              this.CallForwardSection()
               this.LogSection()
               this.HistorySection()
               this.AboutSection()
@@ -297,91 +295,10 @@ export struct SettingsTab {
           this.appConfig.bodyTemplate = value;
           this.saveAppConfigOnly();
         })
-      Text('变量：[app] [bundle] [title] [content] [additional] [time] [rule]，兼容 [msg] [org_content]')
+      Text('变量：[app] [bundle] [title] [content] [additional] [sender] [caller] [time] [rule]，兼容 [msg] [org_content]')
         .fontSize(12).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: 6 })
     }
     .width('100%').padding(16).margin({ bottom: 12 }).attributeModifier(this.cardModifier)
-  }
-
-  @Builder
-  CallForwardSection(): void {
-    Column() {
-      this.SectionHeader('增强功能')
-      Row() {
-        Text('启用来电提醒').fontSize(14).fontColor($r('app.color.text_primary')).layoutWeight(1)
-        Toggle({ type: ToggleType.Switch, isOn: this.appConfig.callForwardEnabled })
-          .onChange((isOn: boolean) => { this.toggleCallForward(isOn); })
-          .enabled(!this.locked)
-          .attributeModifier(new ControlMaterialModifier())
-      }.width('100%')
-      Text('仅限手机端支持。应用被划掉后台后来电提醒会暂停，收到新通知或重新打开应用后自动恢复')
-        .fontSize(12).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: 6 })
-      Row() {
-        Text('来电提醒显示号码').fontSize(14).fontColor($r('app.color.text_primary')).layoutWeight(1)
-        Toggle({ type: ToggleType.Switch, isOn: this.appConfig.callNumberEnabled })
-          .onChange((isOn: boolean) => { this.toggleCallNumber(isOn); })
-          .enabled(!this.locked && this.appConfig.callForwardEnabled)
-          .attributeModifier(new ControlMaterialModifier())
-      }.width('100%').margin({ top: 12 })
-      Text('开启后来电提醒将附带来电号码')
-        .fontSize(12).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: 6 })
-      Row() {
-        Text('短信验证码精简转发').fontSize(14).fontColor($r('app.color.text_primary')).layoutWeight(1)
-        Toggle({ type: ToggleType.Switch, isOn: this.appConfig.smsCodeOnlyEnabled })
-          .onChange((isOn: boolean) => {
-            this.appConfig.smsCodeOnlyEnabled = isOn;
-            this.saveAppConfigOnly();
-          })
-          .enabled(!this.locked)
-          .attributeModifier(new ControlMaterialModifier())
-      }.width('100%').margin({ top: 12 })
-      Text('开启后，短信通知识别到验证码时只转发平台名与验证码，识别不到则照常转发整条短信')
-        .fontSize(12).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: 6 })
-    }
-    .width('100%').padding(16).margin({ bottom: 12 }).attributeModifier(this.cardModifier)
-  }
-
-  private async toggleCallForward(isOn: boolean): Promise<void> {
-    if (isOn) {
-      const barkServers = this.serverStore.getEnabledBarkServers();
-      if (barkServers.length === 0) {
-        UiUtils.showAlert(
-          this.getUIContext(),
-          '配置不完整',
-          '请先添加并启用至少一个 Bark 类型的推送服务器',
-          '确定'
-        );
-        this.appConfig.callForwardEnabled = false;
-        this.saveAppConfigOnly();
-        return;
-      }
-    }
-    this.appConfig.callForwardEnabled = isOn;
-    this.saveAppConfigOnly();
-    if (isOn) {
-      await CallForwardUtil.startCallForward(this.context!);
-    } else {
-      CallForwardUtil.stopCallForward();
-    }
-    Logger.info(`Call forward ${isOn ? 'enabled' : 'disabled'}`);
-  }
-
-  private async toggleCallNumber(isOn: boolean): Promise<void> {
-    // 防御兜底：UI enabled 已挡，这里再拦一次（来电提醒未开时不允许开）
-    if (isOn && !this.appConfig.callForwardEnabled) {
-      this.appConfig.callNumberEnabled = false;
-      this.saveAppConfigOnly();
-      return;
-    }
-    this.appConfig.callNumberEnabled = isOn;
-    this.saveAppConfigOnly();
-    // 重新决策订阅模式：startCallForward 幂等（已激活时 no-op），
-    // 必须先停后启才能在带号码/基础订阅之间切换
-    if (this.appConfig.callForwardEnabled) {
-      CallForwardUtil.stopCallForward();
-      await CallForwardUtil.startCallForward(this.context!);
-    }
-    Logger.info(`Call number display ${isOn ? 'enabled' : 'disabled'}`);
   }
 
   @Builder

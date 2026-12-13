@@ -15,6 +15,8 @@ export class ForwardRuleInput {
   title: string = '';
   body: string = '';
   additionalText: string = '';
+  sender: string = '';
+  caller: string = '';
 }
 
 /** 目标服务器与「最先贡献该服务器的规则」——用于规则级模板 */
@@ -33,6 +35,8 @@ export class ForwardRuleMatchResult {
   /** 每个目标服务器对应的首个命中规则（顺序与规则列表一致） */
   targets: ForwardRuleTarget[] = [];
   matchedRuleNames: string[] = [];
+  /** 任一命中规则要求短信只保留验证码 */
+  codeOnlyMatched: boolean = false;
   reason: string = '';
 }
 
@@ -46,7 +50,8 @@ export class ForwardRuleMatcher {
   static match(
     rules: ForwardRule[],
     input: ForwardRuleInput,
-    enabledServers: PushServer[]
+    enabledServers: PushServer[],
+    ruleType: string
   ): ForwardRuleMatchResult {
     const result = new ForwardRuleMatchResult();
     let enabledRuleCount: number = 0;
@@ -57,7 +62,7 @@ export class ForwardRuleMatcher {
 
     for (let i = 0; i < rules.length; i++) {
       const rule: ForwardRule = rules[i];
-      if (!rule.enabled) {
+      if (!rule.enabled || rule.ruleType !== ruleType) {
         continue;
       }
       enabledRuleCount++;
@@ -65,6 +70,9 @@ export class ForwardRuleMatcher {
         continue;
       }
       result.matchedRuleNames.push(rule.name.length > 0 ? rule.name : '未命名规则');
+      if (rule.codeOnly) {
+        result.codeOnlyMatched = true;
+      }
       if (rule.targetAllServers) {
         for (let s = 0; s < enabledServerIds.length; s++) {
           ForwardRuleMatcher.addTarget(result.targets, enabledServerIds[s], rule);
@@ -174,6 +182,12 @@ export class ForwardRuleMatcher {
     }
     if (field === RuleField.ADDITIONAL_TEXT) {
       return input.additionalText;
+    }
+    if (field === RuleField.SENDER) {
+      return input.sender;
+    }
+    if (field === RuleField.CALLER) {
+      return input.caller;
     }
     return '';
   }

@@ -24,6 +24,7 @@ import {
 } from '../utils/ForwardRuleMatcher';
 import { MessageTemplate, RenderedMessage, TemplateContext } from '../utils/MessageTemplate';
 import { AppConstants, RecordStatus } from '../utils/Constants';
+import { RuleType } from '../models/ForwardRule';
 
 export default class NotificationSubscriberExtAbility extends NotificationSubscriberExtensionAbility {
 
@@ -125,9 +126,6 @@ export default class NotificationSubscriberExtAbility extends NotificationSubscr
         // 内容抽不出来就不要转发：空通知对用户毫无价值，还会污染历史列表
         return;
       }
-      if (this.trySimplifySmsCode(extracted, appConfig)) {
-        Logger.info('SMS verification code simplified');
-      }
       Logger.info(`Extracted: appName=${extracted.appName}, title=${extracted.title}, body=${extracted.body}`);
 
       const record = new NotificationRecord();
@@ -151,14 +149,19 @@ export default class NotificationSubscriberExtAbility extends NotificationSubscr
         return;
       }
 
+      const ruleType: string = extracted.bundleName === NotificationSubscriberExtAbility.SMS_BUNDLE
+        ? RuleType.SMS
+        : RuleType.APP;
+      const originalTitle: string = extracted.title;
       const ruleInput = new ForwardRuleInput();
       ruleInput.bundleName = extracted.bundleName;
       ruleInput.appName = extracted.appName;
       ruleInput.title = extracted.title;
       ruleInput.body = extracted.body;
       ruleInput.additionalText = extracted.additionalText;
+      ruleInput.sender = ruleType === RuleType.SMS ? originalTitle : '';
       const matchResult: ForwardRuleMatchResult =
-        ForwardRuleMatcher.match(rules, ruleInput, enabledServers);
+        ForwardRuleMatcher.match(rules, ruleInput, enabledServers, ruleType);
       if (!matchResult.matched) {
         record.status = RecordStatus.FILTERED;
         record.isFiltered = true;
@@ -187,6 +190,13 @@ export default class NotificationSubscriberExtAbility extends NotificationSubscr
         return;
       }
 
+      if (ruleType === RuleType.SMS && matchResult.codeOnlyMatched && this.trySimplifySmsCode(extracted)) {
+        record.title = extracted.title;
+        record.body = extracted.body;
+        record.additionalText = extracted.additionalText;
+        Logger.info('SMS verification code simplified');
+      }
+
       Logger.info(`Rule match: rules=${matchResult.matchedRuleNames.join(',')}, targets=${eligibleServers.length}`);
 
       record.status = RecordStatus.PENDING;
@@ -208,6 +218,7 @@ export default class NotificationSubscriberExtAbility extends NotificationSubscr
         templateContext.title = extracted.title;
         templateContext.body = extracted.body;
         templateContext.additionalText = extracted.additionalText;
+        templateContext.sender = ruleType === RuleType.SMS ? originalTitle : '';
         templateContext.ruleName = target ? target.ruleName : (matchResult.matchedRuleNames[0] ?? '');
         templateContext.receiveTime = record.receiveTime;
         const rendered: RenderedMessage = MessageTemplate.resolve(
@@ -446,8 +457,8 @@ export default class NotificationSubscriberExtAbility extends NotificationSubscr
    * 返回是否改写。改写后历史记录与推送内容自然一致（均基于 extracted）。
    * 提取不到验证码时不改写，照常转发整条短信。
    */
-  private trySimplifySmsCode(extracted: NotificationExtracted, appConfig: AppConfig): boolean {
-    if (!appConfig.smsCodeOnlyEnabled || extracted.bundleName !== NotificationSubscriberExtAbility.SMS_BUNDLE) {
+  private trySimplifySmsCode(extracted: NotificationExtracted): boolean {
+    if (extracted.bundleName !== NotificationSubscriberExtAbility.SMS_BUNDLE) {
       return false;
     }
     const text = extracted.body.length > 0 ? extracted.body : extracted.title;

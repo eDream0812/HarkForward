@@ -15,15 +15,12 @@ export class AppConfig {
   /** 转发意图持久化：手动「开始转发」true / 「停止转发」false。
    *  系统订阅会在应用更新后被清除（ACL 授权保留），此标志用于启动时自愈重订阅。 */
   @Trace forwardingEnabled: boolean = false;
-  @Trace callForwardEnabled: boolean = false;
-  @Trace callNumberEnabled: boolean = false;
-  @Trace smsCodeOnlyEnabled: boolean = false;
   /** 运行日志开关：开启后 Logger 把每条日志追加写入 files/logs/run.log（默认关，隐私优先） */
   @Trace logEnabled: boolean = false;
   @Trace welcomeShown: boolean = false;
 
   toJson(): string {
-    return `{"saveHistory":${this.saveHistory},"maxHistoryCount":${this.maxHistoryCount},"titleTemplate":${JSON.stringify(this.titleTemplate)},"bodyTemplate":${JSON.stringify(this.bodyTemplate)},"themeMode":${JSON.stringify(this.themeMode)},"immersiveMaterial":${this.immersiveMaterial},"btAddress":${JSON.stringify(this.btAddress)},"forwardingEnabled":${this.forwardingEnabled},"callForwardEnabled":${this.callForwardEnabled},"callNumberEnabled":${this.callNumberEnabled},"smsCodeOnlyEnabled":${this.smsCodeOnlyEnabled},"logEnabled":${this.logEnabled},"welcomeShown":${this.welcomeShown}}`;
+    return `{"saveHistory":${this.saveHistory},"maxHistoryCount":${this.maxHistoryCount},"titleTemplate":${JSON.stringify(this.titleTemplate)},"bodyTemplate":${JSON.stringify(this.bodyTemplate)},"themeMode":${JSON.stringify(this.themeMode)},"immersiveMaterial":${this.immersiveMaterial},"btAddress":${JSON.stringify(this.btAddress)},"forwardingEnabled":${this.forwardingEnabled},"logEnabled":${this.logEnabled},"welcomeShown":${this.welcomeShown}}`;
   }
 
   /**
@@ -42,9 +39,6 @@ export class AppConfig {
       config.immersiveMaterial = obj.immersiveMaterial ?? config.immersiveMaterial;
       config.btAddress = obj.btAddress ?? config.btAddress;
       config.forwardingEnabled = obj.forwardingEnabled ?? config.forwardingEnabled;
-      config.callForwardEnabled = obj.callForwardEnabled ?? config.callForwardEnabled;
-      config.callNumberEnabled = obj.callNumberEnabled ?? config.callNumberEnabled;
-      config.smsCodeOnlyEnabled = obj.smsCodeOnlyEnabled ?? config.smsCodeOnlyEnabled;
       config.logEnabled = obj.logEnabled ?? config.logEnabled;
       config.welcomeShown = obj.welcomeShown ?? config.welcomeShown;
       return config;

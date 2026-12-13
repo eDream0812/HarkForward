@@ -4,7 +4,7 @@
  * 集中定义跨文件共用的展示文本与位置契约，避免同一概念在多个文件里
  * 各写一份字面量后静默分叉（历史上过滤选项文案、黑白名单标签均散落多处）。
  */
-import { RuleCombineMode, RuleField, RuleMatchMode } from '../models/ForwardRule';
+import { RuleCombineMode, RuleField, RuleMatchMode, RuleType } from '../models/ForwardRule';
 
 /**
  * 转发历史过滤选项。
@@ -30,8 +30,14 @@ export const MATERIAL_OPTIONS: string[] = ['沉浸光感', '关闭'];
 
 // ==================== 转发规则 ====================
 
-/** 规则匹配字段值（顺序与 RULE_FIELD_OPTIONS 对应） */
-export const RULE_FIELD_VALUES: string[] = [
+/** 规则类型值（分段按钮顺序） */
+export const RULE_TYPE_VALUES: string[] = [RuleType.APP, RuleType.SMS, RuleType.CALL];
+
+/** 规则类型显示名（分段按钮文案） */
+export const RULE_TYPE_OPTIONS: string[] = ['应用', '短信', '通话'];
+
+/** 应用通知规则匹配字段 */
+export const RULE_FIELD_VALUES_APP: string[] = [
   RuleField.APP_NAME,
   RuleField.BUNDLE_NAME,
   RuleField.TITLE,
@@ -39,14 +45,25 @@ export const RULE_FIELD_VALUES: string[] = [
   RuleField.ADDITIONAL_TEXT
 ];
 
-/** 规则匹配字段显示名 */
-export const RULE_FIELD_OPTIONS: string[] = [
+export const RULE_FIELD_OPTIONS_APP: string[] = [
   '应用名称',
   '应用包名',
   '通知标题',
   '通知内容',
   '附加文本'
 ];
+
+/** 短信规则匹配字段 */
+export const RULE_FIELD_VALUES_SMS: string[] = [RuleField.SENDER, RuleField.BODY];
+export const RULE_FIELD_OPTIONS_SMS: string[] = ['发送号码', '短信内容'];
+
+/** 通话规则匹配字段 */
+export const RULE_FIELD_VALUES_CALL: string[] = [RuleField.CALLER];
+export const RULE_FIELD_OPTIONS_CALL: string[] = ['来电号码'];
+
+/** 兼容旧引用：应用通知的字段集合 */
+export const RULE_FIELD_VALUES: string[] = RULE_FIELD_VALUES_APP;
+export const RULE_FIELD_OPTIONS: string[] = RULE_FIELD_OPTIONS_APP;
 
 /** 规则匹配方式值（顺序与 RULE_MODE_OPTIONS 对应） */
 export const RULE_MODE_VALUES: string[] = [
@@ -76,9 +93,50 @@ export const RULE_COMBINE_VALUES: string[] = [RuleCombineMode.ALL, RuleCombineMo
 /** 规则内多条件组合方式显示名 */
 export const RULE_COMBINE_OPTIONS: string[] = ['全部条件满足（且）', '任一条件满足（或）'];
 
+export function ruleTypeLabel(ruleType: string): string {
+  const idx: number = RULE_TYPE_VALUES.indexOf(ruleType);
+  return idx >= 0 ? RULE_TYPE_OPTIONS[idx] : RULE_TYPE_OPTIONS[0];
+}
+
+export function ruleTypeIndex(ruleType: string): number {
+  const idx: number = RULE_TYPE_VALUES.indexOf(ruleType);
+  return idx >= 0 ? idx : 0;
+}
+
+export function ruleFieldValuesForType(ruleType: string): string[] {
+  if (ruleType === RuleType.SMS) {
+    return RULE_FIELD_VALUES_SMS;
+  }
+  if (ruleType === RuleType.CALL) {
+    return RULE_FIELD_VALUES_CALL;
+  }
+  return RULE_FIELD_VALUES_APP;
+}
+
+export function ruleFieldOptionsForType(ruleType: string): string[] {
+  if (ruleType === RuleType.SMS) {
+    return RULE_FIELD_OPTIONS_SMS;
+  }
+  if (ruleType === RuleType.CALL) {
+    return RULE_FIELD_OPTIONS_CALL;
+  }
+  return RULE_FIELD_OPTIONS_APP;
+}
+
 export function ruleFieldLabel(field: string): string {
-  const idx: number = RULE_FIELD_VALUES.indexOf(field);
-  return idx >= 0 ? RULE_FIELD_OPTIONS[idx] : field;
+  let idx: number = RULE_FIELD_VALUES_APP.indexOf(field);
+  if (idx >= 0) {
+    return RULE_FIELD_OPTIONS_APP[idx];
+  }
+  idx = RULE_FIELD_VALUES_SMS.indexOf(field);
+  if (idx >= 0) {
+    return RULE_FIELD_OPTIONS_SMS[idx];
+  }
+  idx = RULE_FIELD_VALUES_CALL.indexOf(field);
+  if (idx >= 0) {
+    return RULE_FIELD_OPTIONS_CALL[idx];
+  }
+  return field;
 }
 
 export function ruleModeLabel(mode: string): string {

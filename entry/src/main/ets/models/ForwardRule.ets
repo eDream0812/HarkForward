@@ -11,6 +11,17 @@ export class RuleField {
   static readonly TITLE: string = 'title';
   static readonly BODY: string = 'body';
   static readonly ADDITIONAL_TEXT: string = 'additionalText';
+  /** 短信发送号码（来自短信通知标题） */
+  static readonly SENDER: string = 'sender';
+  /** 来电号码 */
+  static readonly CALLER: string = 'caller';
+}
+
+/** 规则来源类型：应用通知 / 短信 / 通话 */
+export class RuleType {
+  static readonly APP: string = 'app';
+  static readonly SMS: string = 'sms';
+  static readonly CALL: string = 'call';
 }
 
 /** 规则匹配方式字面值的唯一真相（与界面下拉选项顺序解耦） */
@@ -83,6 +94,7 @@ export class ForwardRule {
   @Trace id: string = '';
   @Trace name: string = '';
   @Trace enabled: boolean = true;
+  @Trace ruleType: string = RuleType.APP;
   @Trace combineMode: string = RuleCombineMode.ALL;
   @Trace conditions: RuleCondition[] = [];
   @Trace targetAllServers: boolean = false;
@@ -91,6 +103,8 @@ export class ForwardRule {
   @Trace titleTemplate: string = '';
   /** 规则级正文模板（优先级最高；空则回退服务器/全局/默认） */
   @Trace bodyTemplate: string = '';
+  /** 短信规则专用：命中后只转发平台名 + 验证码 */
+  @Trace codeOnly: boolean = false;
 
   constructor() {
     this.id = ForwardRule.generateId();
@@ -106,12 +120,14 @@ export class ForwardRule {
       conditionJsons.push(this.conditions[i].toJson());
     }
     return `{"id":${JSON.stringify(this.id)},"name":${JSON.stringify(this.name)},` +
-      `"enabled":${this.enabled},"combineMode":${JSON.stringify(this.combineMode)},` +
+      `"enabled":${this.enabled},"ruleType":${JSON.stringify(this.ruleType)},` +
+      `"combineMode":${JSON.stringify(this.combineMode)},` +
       `"conditions":[${conditionJsons.join(',')}],` +
       `"targetAllServers":${this.targetAllServers},` +
       `"targetServerIds":${JSON.stringify(this.targetServerIds)},` +
       `"titleTemplate":${JSON.stringify(this.titleTemplate)},` +
-      `"bodyTemplate":${JSON.stringify(this.bodyTemplate)}}`;
+      `"bodyTemplate":${JSON.stringify(this.bodyTemplate)},` +
+      `"codeOnly":${this.codeOnly}}`;
   }
 
   static fromJson(jsonStr: string): ForwardRule {
@@ -121,11 +137,13 @@ export class ForwardRule {
       rule.id = (obj['id'] as string) ?? rule.id;
       rule.name = (obj['name'] as string) ?? rule.name;
       rule.enabled = (obj['enabled'] as boolean) ?? rule.enabled;
+      rule.ruleType = (obj['ruleType'] as string) ?? rule.ruleType;
       rule.combineMode = (obj['combineMode'] as string) ?? rule.combineMode;
       rule.targetAllServers = (obj['targetAllServers'] as boolean) ?? rule.targetAllServers;
       rule.targetServerIds = (obj['targetServerIds'] as string[]) ?? rule.targetServerIds;
       rule.titleTemplate = (obj['titleTemplate'] as string) ?? rule.titleTemplate;
       rule.bodyTemplate = (obj['bodyTemplate'] as string) ?? rule.bodyTemplate;
+      rule.codeOnly = (obj['codeOnly'] as boolean) ?? rule.codeOnly;
 
       const rawConditions = obj['conditions'] as Object[] | undefined;
       if (rawConditions && Array.isArray(rawConditions)) {

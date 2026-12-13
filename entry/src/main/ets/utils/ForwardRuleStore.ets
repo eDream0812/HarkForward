@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { ForwardRule } from '../models/ForwardRule';
 import { PreferencesUtil } from './PreferencesUtil';
+import { CallForwardUtil } from './CallForwardUtil';
 import { Logger } from './Logger';
 
 /**
@@ -44,6 +45,7 @@ export class ForwardRuleStore {
   async addRule(rule: ForwardRule): Promise<void> {
     this.rules = [...this.rules, rule];
     await this.persist();
+    await this.reconcileCallForward();
     Logger.info(`ForwardRuleAdded: ${rule.name}, total=${this.rules.length}`);
   }
 
@@ -56,12 +58,14 @@ export class ForwardRuleStore {
     next[idx] = rule;
     this.rules = next;
     await this.persist();
+    await this.reconcileCallForward();
     Logger.info(`ForwardRuleUpdated: ${rule.name}`);
   }
 
   async removeRule(id: string): Promise<void> {
     this.rules = this.rules.filter((r: ForwardRule) => r.id !== id);
     await this.persist();
+    await this.reconcileCallForward();
     Logger.info(`ForwardRuleRemoved: id=${id}, remaining=${this.rules.length}`);
   }
 
@@ -76,7 +80,19 @@ export class ForwardRuleStore {
     next[idx] = copy;
     this.rules = next;
     await this.persist();
+    await this.reconcileCallForward();
     Logger.info(`ForwardRuleToggle: ${copy.name} enabled=${enabled}`);
+  }
+
+  private async reconcileCallForward(): Promise<void> {
+    if (!this.context) {
+      return;
+    }
+    try {
+      await CallForwardUtil.initCallForward(this.context);
+    } catch (e) {
+      Logger.error('Reconcile call forward failed', e);
+    }
   }
 
   private async persist(): Promise<void> {

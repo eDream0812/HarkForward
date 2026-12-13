@@ -1,14 +1,17 @@
-import { ForwardRule, RuleCondition } from '../models/ForwardRule';
+import { ForwardRule, RuleCondition, RuleField, RuleType } from '../models/ForwardRule';
 import { PushServer } from '../models/PushServer';
 import { MaterialConfig, UiUtils } from '../utils/UiUtils';
 import {
   RULE_COMBINE_OPTIONS,
   RULE_COMBINE_VALUES,
-  RULE_FIELD_OPTIONS,
-  RULE_FIELD_VALUES,
   RULE_MODE_OPTIONS,
   RULE_MODE_VALUES,
-  ruleCombineLabel
+  RULE_TYPE_OPTIONS,
+  RULE_TYPE_VALUES,
+  ruleCombineLabel,
+  ruleFieldOptionsForType,
+  ruleFieldValuesForType,
+  ruleTypeIndex
 } from '../utils/Labels';
 import { ControlMaterialModifier } from './MaterialModifier';
 import { FormField, FormHint, FormSelectField, FormSubHeading } from './FormFields';
@@ -19,6 +22,7 @@ export struct RuleSheet {
   @Param editingRule: ForwardRule | null = null;
   @Param servers: PushServer[] = [];
   @Param breakpoint: string = 'sm';
+  @Param defaultRuleType: string = RuleType.APP;
   @Event onSave: (rule: ForwardRule) => void = () => {};
   @Event onClose: () => void = () => {};
   @Local draft: ForwardRule = new ForwardRule();
@@ -27,6 +31,9 @@ export struct RuleSheet {
   onShowChange(): void {
     if (this.show) {
       this.draft = this.editingRule ? this.editingRule.clone() : new ForwardRule();
+      if (!this.editingRule) {
+        this.draft.ruleType = this.defaultRuleType;
+      }
     }
   }
 
@@ -57,6 +64,13 @@ export struct RuleSheet {
             text: this.draft.name, password: false, labelMarginTop: 0,
             onChange: (value: string) => { this.draft.name = value; }
           })
+          FormSelectField({
+            label: '规则类型',
+            options: this.ruleTypeOptions(),
+            selected: ruleTypeIndex(this.draft.ruleType),
+            value: RULE_TYPE_OPTIONS[ruleTypeIndex(this.draft.ruleType)],
+            onSelect: (index: number) => { this.changeRuleType(RULE_TYPE_VALUES[index] ?? RuleType.APP); }
+          })
           Row() {
             Text('启用规则').fontSize(14).fontColor($r('app.color.text_primary')).layoutWeight(1)
             Toggle({ type: ToggleType.Switch, isOn: this.draft.enabled })
@@ -75,7 +89,7 @@ export struct RuleSheet {
 
           FormSubHeading({ text: '匹配条件' })
           if (this.draft.conditions.length === 0) {
-            FormHint({ text: '未添加条件：本规则会匹配所有通知。建议至少添加一个条件，避免误转发。' })
+            FormHint({ text: this.emptyConditionHint() })
           }
           ForEach(this.draft.conditions, (condition: RuleCondition, index: number) => {
             Column() {
@@ -89,10 +103,13 @@ export struct RuleSheet {
               FormSelectField({
                 label: '匹配字段',
                 options: this.fieldOptions(),
-                selected: RULE_FIELD_VALUES.indexOf(condition.field),
-                value: RULE_FIELD_OPTIONS[RULE_FIELD_VALUES.indexOf(condition.field)],
+                selected: ruleFieldValuesForType(this.draft.ruleType).indexOf(condition.field),
+                value: ruleFieldOptionsForType(this.draft.ruleType)[
+                  ruleFieldValuesForType(this.draft.ruleType).indexOf(condition.field)
+                ],
                 onSelect: (fieldIndex: number) => {
-                  condition.field = RULE_FIELD_VALUES[fieldIndex] ?? RULE_FIELD_VALUES[0];
+                  const values: string[] = ruleFieldValuesForType(this.draft.ruleType);
+                  condition.field = values[fieldIndex] ?? values[0];
                 }
               })
               FormSelectField({
@@ -119,6 +136,15 @@ export struct RuleSheet {
             .backgroundColor($r('app.color.surface_variant')).fontColor($r('app.color.primary'))
             .margin({ top: 12 })
             .onClick(() => { this.addCondition(); })
+          if (this.draft.ruleType === RuleType.SMS) {
+            Row() {
+              Text('只转发验证码').fontSize(14).fontColor($r('app.color.text_primary')).layoutWeight(1)
+              Toggle({ type: ToggleType.Switch, isOn: this.draft.codeOnly })
+                .onChange((isOn: boolean) => { this.draft.codeOnly = isOn; })
+                .attributeModifier(new ControlMaterialModifier())
+            }.width('100%').height(48).alignItems(VerticalAlign.Center)
+            FormHint({ text: '命中短信后尝试提取验证码，只转发平台名与验证码；识别不到则照常转发全文。' })
+          }
 
           FormSubHeading({ text: '自定义消息模板' })
           FormField({
@@ -133,7 +159,7 @@ export struct RuleSheet {
             .backgroundColor($r('app.color.surface_variant')).borderRadius(10)
             .padding({ left: 14, right: 14, top: 10, bottom: 10 })
             .onChange((value: string) => { this.draft.bodyTemplate = value; })
-          FormHint({ text: '变量：[app] [bundle] [title] [content] [additional] [time] [rule]，兼容 [msg] [org_content]。优先级：规则模板 > 服务器模板 > 全局模板；留空自动回退。' })
+          FormHint({ text: '变量：[app] [bundle] [title] [content] [additional] [sender] [caller] [time] [rule]，兼容 [msg] [org_content]。优先级：规则模板 > 服务器模板 > 全局模板；留空自动回退。' })
 
           FormSubHeading({ text: '转发目标' })
           Row() {
@@ -146,7 +172,7 @@ export struct RuleSheet {
             FormHint({ text: '当前全部可用服务器都会收到命中本规则的通知；以后新增的服务器也会自动包含。' })
           } else {
             if (this.servers.length === 0) {
-              FormHint({ text: '暂无推送服务器，请先到「设置」页添加服务器。' })
+              FormHint({ text: '暂无推送服务器，请先在「转发」页上方添加服务器。' })
             } else {
               ForEach(this.servers, (server: PushServer) => {
                 Row() {
@@ -198,11 +224,49 @@ export struct RuleSheet {
   }
 
   private fieldOptions(): SelectOption[] {
+    const labels: string[] = ruleFieldOptionsForType(this.draft.ruleType);
     const options: SelectOption[] = [];
-    for (let i = 0; i < RULE_FIELD_OPTIONS.length; i++) {
-      options.push({ value: RULE_FIELD_OPTIONS[i] });
+    for (let i = 0; i < labels.length; i++) {
+      options.push({ value: labels[i] });
     }
     return options;
+  }
+
+  private ruleTypeOptions(): SelectOption[] {
+    const options: SelectOption[] = [];
+    for (let i = 0; i < RULE_TYPE_OPTIONS.length; i++) {
+      options.push({ value: RULE_TYPE_OPTIONS[i] });
+    }
+    return options;
+  }
+
+  private emptyConditionHint(): string {
+    if (this.draft.ruleType === RuleType.SMS) {
+      return '未添加条件：本规则会匹配所有短信。建议按发送号码或内容限定。';
+    }
+    if (this.draft.ruleType === RuleType.CALL) {
+      return '未添加条件：本规则会匹配所有来电。建议按来电号码限定。';
+    }
+    return '未添加条件：本规则会匹配所有应用通知。建议至少添加一个条件。';
+  }
+
+  private changeRuleType(ruleType: string): void {
+    if (this.draft.ruleType === ruleType) {
+      return;
+    }
+    this.draft.ruleType = ruleType;
+    this.draft.conditions = [];
+    this.draft.codeOnly = false;
+  }
+
+  private defaultFieldForType(ruleType: string): string {
+    if (ruleType === RuleType.SMS) {
+      return RuleField.SENDER;
+    }
+    if (ruleType === RuleType.CALL) {
+      return RuleField.CALLER;
+    }
+    return RuleField.BODY;
   }
 
   private modeOptions(): SelectOption[] {
@@ -226,7 +290,9 @@ export struct RuleSheet {
   }
 
   private addCondition(): void {
-    this.draft.conditions = [...this.draft.conditions, new RuleCondition()];
+    const condition = new RuleCondition();
+    condition.field = this.defaultFieldForType(this.draft.ruleType);
+    this.draft.conditions = [...this.draft.conditions, condition];
   }
 
   private removeCondition(index: number): void {

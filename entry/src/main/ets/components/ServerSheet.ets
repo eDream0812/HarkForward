@@ -393,7 +393,7 @@ export struct ServerSheet {
             .padding({ left: 14, right: 14, top: 10, bottom: 10 })
             .enabled(!this.locked)
             .onChange((value: string) => { this.draft.bodyTemplate = value; })
-          FormHint({ text: '变量：[app] [bundle] [title] [content] [additional] [time] [rule]，兼容 [msg] [org_content]。优先级：规则模板 > 本服务器模板 > 全局模板；留空自动回退。' })
+          FormHint({ text: '变量：[app] [bundle] [title] [content] [additional] [sender] [caller] [time] [rule]，兼容 [msg] [org_content]。优先级：规则模板 > 本服务器模板 > 全局模板；留空自动回退。' })
 
           if (this.draft.isBark() || this.draft.isHotify() || this.draft.isNtfy()) {
             FormSubHeading({ text: this.draft.isNtfy() ? '推送参数 (ntfy)' : '推送参数' })
