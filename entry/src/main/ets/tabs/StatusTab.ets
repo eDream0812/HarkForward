@@ -13,6 +13,7 @@ import { Logger } from '../utils/Logger';
 import { LayoutUtil } from '../utils/LayoutUtil';
 import { UiUtils } from '../utils/UiUtils';
 import { ServerStore } from '../utils/ServerStore';
+import { BluetoothUtil } from '../utils/BluetoothUtil';
 import { GlassCardModifier } from '../utils/CardStyles';
 
 @ComponentV2
@@ -98,6 +99,43 @@ export struct StatusTab {
   private async loadConfig(): Promise<void> {
     this.appConfig = await PreferencesUtil.getAppConfig(this.context!);
     await this.refreshStatus();
+  }
+
+  private async requestBluetoothPermission(): Promise<boolean> {
+    if (!this.context) {
+      return false;
+    }
+    try {
+      const atManager = abilityAccessCtrl.createAtManager();
+      const data = await atManager.requestPermissionsFromUser(this.context, ['ohos.permission.ACCESS_BLUETOOTH']);
+      return data.authResults.length > 0 && data.authResults[0] === 0;
+    } catch (e) {
+      Logger.error('requestBluetoothPermission failed', e);
+      return false;
+    }
+  }
+
+  private async authorizeBluetooth(): Promise<void> {
+    const granted = await this.requestBluetoothPermission();
+    if (!granted) {
+      UiUtils.showToast(this.getUIContext(), '未授权蓝牙权限');
+      return;
+    }
+    const devices = await BluetoothUtil.getPairedDevicesInfo();
+    if (devices.length === 0) {
+      UiUtils.showAlert(
+        this.getUIContext(),
+        '未找到已配对设备',
+        '请到系统「设置 > 蓝牙」开启蓝牙并配对设备后，再回来点击授权。',
+        '知道了'
+      );
+      return;
+    }
+    const device = devices[0];
+    this.appConfig.btAddress = device.address;
+    await PreferencesUtil.saveAppConfig(this.appConfig, this.context!);
+    UiUtils.showToast(this.getUIContext(),
+      '已授权并绑定: ' + (device.name ? device.name : device.address));
   }
 
   private hasEnabledValidServer(): boolean {
@@ -230,8 +268,8 @@ export struct StatusTab {
       UiUtils.showAlert(
         this.getUIContext(),
         '未完成蓝牙授权',
-        '请前往「设置」页点击「授权访问蓝牙设备用于监听通知」完成授权。',
-        '去设置'
+        '请先在首页点击「授权访问蓝牙设备用于监听通知」完成授权。',
+        '知道了'
       );
       return;
     }
@@ -439,6 +477,8 @@ export struct StatusTab {
           this.openSubscriptionSettings();
         })
 
+      this.BluetoothAuthCard()
+
       Button(this.isForwarding ? '停止转发' : '开始转发')
         .type(ButtonType.Capsule)
         .width('100%')
@@ -459,6 +499,46 @@ export struct StatusTab {
     }
     .width('100%')
     .margin({ bottom: 12 })
+  }
+
+  @Builder
+  BluetoothAuthCard(): void {
+    Column() {
+      Text('订阅蓝牙设备（必填）')
+        .fontSize(15)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.text_primary'))
+        .width('100%')
+        .textAlign(TextAlign.Center)
+      Button('授权访问蓝牙设备用于监听通知')
+        .type(ButtonType.Capsule)
+        .width('100%')
+        .height(44)
+        .fontSize(15)
+        .fontWeight(FontWeight.Medium)
+        .backgroundColor($r('app.color.primary'))
+        .fontColor($r('app.color.on_primary'))
+        .margin({ top: 12 })
+        .enabled(!this.isForwarding)
+        .opacity(this.isForwarding ? 0.5 : 1)
+        .onClick(() => { this.authorizeBluetooth(); })
+      Row() {
+        Text('授权状态：')
+          .fontSize(13)
+          .fontColor($r('app.color.text_tertiary'))
+        Text(this.appConfig.btAddress.length > 0 ? `已授权（${this.appConfig.btAddress}）` : '未授权')
+          .fontSize(13)
+          .fontColor(this.appConfig.btAddress.length > 0 ? $r('app.color.success') : $r('app.color.danger'))
+          .fontWeight(FontWeight.Medium)
+          .fontFamily('monospace')
+      }
+      .width('100%')
+      .margin({ top: 10 })
+    }
+    .width('100%')
+    .padding(16)
+    .margin({ bottom: 10 })
+    .attributeModifier(this.cardModifier)
   }
 
   @Builder
@@ -530,8 +610,9 @@ export struct StatusTab {
 
       this.GuideStep('1', '在设置页添加推送服务器（支持 Bark 和 Hotify）')
       this.GuideStep('2', '点击「授权通知访问」允许应用读取系统通知')
-      this.GuideStep('3', '点击「开始转发」启动通知监听')
+      this.GuideStep('3', '点击「授权访问蓝牙设备用于监听通知」完成蓝牙设备授权')
       this.GuideStep('4', '在「转发」页配置规则，只有命中规则的通知才会被转发')
+      this.GuideStep('5', '点击「开始转发」启动通知监听')
     }
     .width('100%')
     .padding(16)

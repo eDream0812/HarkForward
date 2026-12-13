@@ -1,5 +1,5 @@
 import { window } from '@kit.ArkUI';
-import { abilityAccessCtrl, bundleManager, common, ConfigurationConstant, Want } from '@kit.AbilityKit';
+import { bundleManager, common, ConfigurationConstant, Want } from '@kit.AbilityKit';
 import { picker, fileIo } from '@kit.CoreFileKit';
 import { commentManager } from '@kit.AppGalleryKit';
 import { AppConfig } from '../models/AppConfig';
@@ -13,7 +13,6 @@ import { util } from '@kit.ArkTS';
 import { PreferencesUtil } from '../utils/PreferencesUtil';
 import { BarkSender } from '../utils/BarkSender';
 import { Logger } from '../utils/Logger';
-import { BluetoothUtil } from '../utils/BluetoothUtil';
 import { LayoutUtil } from '../utils/LayoutUtil';
 import { CallForwardUtil } from '../utils/CallForwardUtil';
 import { ServerStore } from '../utils/ServerStore';
@@ -263,40 +262,6 @@ export struct SettingsTab {
     }
   }
 
-  private async requestBluetoothPermission(): Promise<boolean> {
-    if (!this.context) return false;
-    try {
-      const atManager = abilityAccessCtrl.createAtManager();
-      const data = await atManager.requestPermissionsFromUser(this.context, ['ohos.permission.ACCESS_BLUETOOTH']);
-      return data.authResults.length > 0 && data.authResults[0] === 0;
-    } catch (e) {
-      Logger.error('requestBluetoothPermission failed', e);
-      return false;
-    }
-  }
-
-  private async authorizeBluetooth(): Promise<void> {
-    const granted = await this.requestBluetoothPermission();
-    if (!granted) {
-      this.showToast('未授权蓝牙权限');
-      return;
-    }
-    const devices = await BluetoothUtil.getPairedDevicesInfo();
-    if (devices.length === 0) {
-      UiUtils.showAlert(
-        this.getUIContext(),
-        '未找到已配对设备',
-        '请到系统「设置 > 蓝牙」开启蓝牙并配对设备后，再回来点击授权。',
-        '知道了'
-      );
-      return;
-    }
-    const device = devices[0];
-    this.appConfig.btAddress = device.address;
-    this.saveAppConfigOnly();
-    this.showToast('已授权并绑定: ' + (device.name ? device.name : device.address));
-  }
-
   private openAddServer(): void {
     this.editingServer = null;
     this.showServerSheet = true;
@@ -544,7 +509,6 @@ export struct SettingsTab {
               this.ThemeSection()
               this.ServerSection()
               this.TemplateSection()
-              this.SubscribeSection()
               this.CallForwardSection()
               this.LogSection()
               this.HistorySection()
@@ -806,39 +770,6 @@ export struct SettingsTab {
         .fontSize(12).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: 6 })
     }
     .width('100%').padding(16).margin({ bottom: 12 }).attributeModifier(this.cardModifier)
-  }
-
-  @Builder
-  SubscribeSection(): void {
-    Column() {
-      this.SectionHeader('订阅蓝牙设备（必填）')
-      Button('授权访问蓝牙设备用于监听通知')
-        .type(ButtonType.Capsule)
-        .width('100%')
-        .height(44)
-        .fontSize(15)
-        .fontWeight(FontWeight.Medium)
-        .backgroundColor($r('app.color.primary'))
-        .fontColor($r('app.color.on_primary'))
-        .enabled(!this.locked)
-        .onClick(() => { this.authorizeBluetooth(); })
-      Row() {
-        Text('授权状态：')
-          .fontSize(13)
-          .fontColor($r('app.color.text_tertiary'))
-        Text(this.appConfig.btAddress.length > 0 ? `已授权（${this.appConfig.btAddress}）` : '未授权')
-          .fontSize(13)
-          .fontColor(this.appConfig.btAddress.length > 0 ? $r('app.color.success') : $r('app.color.danger'))
-          .fontWeight(FontWeight.Medium)
-          .fontFamily('monospace')
-      }
-      .width('100%')
-      .margin({ top: 10 })
-    }
-    .width('100%')
-    .padding(16)
-    .margin({ bottom: 12 })
-    .attributeModifier(this.cardModifier)
   }
 
   @Builder
