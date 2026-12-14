@@ -198,16 +198,6 @@ export struct RuleSheet {
             .margin({ top: 4 })
           }
 
-          if (this.draft.ruleType === RuleType.SMS) {
-            Row() {
-              Text('只转发验证码').fontSize(14).fontColor($r('app.color.text_primary')).layoutWeight(1)
-              Toggle({ type: ToggleType.Switch, isOn: this.draft.codeOnly })
-                .onChange((isOn: boolean) => { this.draft.codeOnly = isOn; })
-                .attributeModifier(new ControlMaterialModifier())
-            }.width('100%').height(48).alignItems(VerticalAlign.Center)
-            FormHint({ text: '命中短信后尝试提取验证码，只转发平台名与验证码；识别不到则照常转发全文。' })
-          }
-
           FormSubHeading({ text: '自定义消息模板' })
           TemplateEditor({
             title: this.draft.titleTemplate,
@@ -313,7 +303,6 @@ export struct RuleSheet {
     }
     this.draft.ruleType = ruleType;
     this.draft.conditions = [];
-    this.draft.codeOnly = false;
     this.draft.callTypes = [];
   }
 

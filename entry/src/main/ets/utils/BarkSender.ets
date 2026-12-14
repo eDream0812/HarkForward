@@ -175,7 +175,8 @@ export class BarkSender {
     body: string,
     appName?: string,
     callAlarm?: boolean,
-    prefixAppName: boolean = true
+    prefixAppName: boolean = true,
+    verificationCode: string = ''
   ): Promise<BarkSendResult> {
     const result: BarkSendResult = {
       success: false,
@@ -313,7 +314,7 @@ export class BarkSender {
       }
       if (server.isWebhook()) {
         return await BarkSender.withRetry((): Promise<BarkSendResult> =>
-          WebhookSender.send(server, pushTitle, body || '(无内容)', appName));
+          WebhookSender.send(server, pushTitle, body || '(无内容)', appName, verificationCode));
       }
 
       if (server.isBark() && server.enableEncryption) {

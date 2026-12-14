@@ -28,6 +28,9 @@ export class NotificationRecord {
   /** 通知附加文本 */
   additionalText: string = '';
 
+  /** 从通知内容中提取到的验证码；未提取到为空串 */
+  verificationCode: string = '';
+
   /** 通知哈希码（系统分配的唯一标识） */
   hashCode: string = '';
 
@@ -91,6 +94,7 @@ export class NotificationRecord {
     obj['title'] = this.title;
     obj['body'] = this.body;
     obj['additionalText'] = this.additionalText;
+    obj['verificationCode'] = this.verificationCode;
     obj['hashCode'] = this.hashCode;
     obj['receiveTime'] = this.receiveTime;
     obj['status'] = this.status;
@@ -112,6 +116,7 @@ export class NotificationRecord {
     record.title = (obj['title'] as string) ?? record.title;
     record.body = (obj['body'] as string) ?? record.body;
     record.additionalText = (obj['additionalText'] as string) ?? record.additionalText;
+    record.verificationCode = (obj['verificationCode'] as string) ?? record.verificationCode;
     record.hashCode = (obj['hashCode'] as string) ?? record.hashCode;
     record.receiveTime = (obj['receiveTime'] as number) ?? record.receiveTime;
     record.status = (obj['status'] as string) ?? record.status;

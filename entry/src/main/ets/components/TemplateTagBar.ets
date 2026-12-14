@@ -16,6 +16,7 @@ function tagsForType(templateType: string): TemplateTagDef[] {
     return [
       new TemplateTagDef('发送号码', '[sender]'),
       new TemplateTagDef('短信内容', '[content]'),
+      new TemplateTagDef('验证码', '[verification_code]'),
       new TemplateTagDef('时间', '[time]'),
       new TemplateTagDef('规则名', '[rule]')
     ];
@@ -34,6 +35,7 @@ function tagsForType(templateType: string): TemplateTagDef[] {
       new TemplateTagDef('包名', '[bundle]'),
       new TemplateTagDef('标题', '[title]'),
       new TemplateTagDef('内容', '[content]'),
+      new TemplateTagDef('验证码', '[verification_code]'),
       new TemplateTagDef('附加文本', '[additional]'),
       new TemplateTagDef('时间', '[time]'),
       new TemplateTagDef('规则名', '[rule]')
@@ -46,6 +48,7 @@ function tagsForType(templateType: string): TemplateTagDef[] {
       new TemplateTagDef('消息内容', '[msg]'),
       new TemplateTagDef('原始内容', '[org_content]'),
       new TemplateTagDef('标题', '[title]'),
+      new TemplateTagDef('验证码', '[verification_code]'),
       new TemplateTagDef('卡片标题', '[card_slot]'),
       new TemplateTagDef('时间戳', '[timestamp]'),
       new TemplateTagDef('签名', '[sign]'),
@@ -60,6 +63,7 @@ function tagsForType(templateType: string): TemplateTagDef[] {
     new TemplateTagDef('包名', '[bundle]'),
     new TemplateTagDef('标题', '[title]'),
     new TemplateTagDef('内容', '[content]'),
+    new TemplateTagDef('验证码', '[verification_code]'),
     new TemplateTagDef('附加文本', '[additional]'),
     new TemplateTagDef('发送号码', '[sender]'),
     new TemplateTagDef('来电号码', '[caller]'),

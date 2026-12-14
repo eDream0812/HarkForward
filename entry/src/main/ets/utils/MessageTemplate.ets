@@ -14,6 +14,8 @@ export class TemplateContext {
   caller: string = '';
   callType: string = '';
   ruleName: string = '';
+  /** 从通知内容中提取到的验证码；未提取到为空串 */
+  verificationCode: string = '';
   /** 接收时间戳（ms），0 表示使用当前时间 */
   receiveTime: number = 0;
 }
@@ -46,6 +48,7 @@ export class MessageTemplate {
     out = out.split('[callType]').join(context.callType);
     out = out.split('[time]').join(timeText);
     out = out.split('[rule]').join(context.ruleName);
+    out = out.split('[verification_code]').join(context.verificationCode);
     return out;
   }
 

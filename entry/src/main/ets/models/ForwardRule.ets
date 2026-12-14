@@ -112,8 +112,6 @@ export class ForwardRule {
   @Trace titleTemplate: string = '';
   /** 规则级正文模板（优先级最高；空则回退服务器/全局/默认） */
   @Trace bodyTemplate: string = '';
-  /** 短信规则专用：命中后只转发平台名 + 验证码 */
-  @Trace codeOnly: boolean = false;
   /** 通话规则专用：要转发的事件类型；空表示全部 */
   @Trace callTypes: string[] = [];
 
@@ -138,7 +136,7 @@ export class ForwardRule {
       `"targetServerIds":${JSON.stringify(this.targetServerIds)},` +
       `"titleTemplate":${JSON.stringify(this.titleTemplate)},` +
       `"bodyTemplate":${JSON.stringify(this.bodyTemplate)},` +
-      `"codeOnly":${this.codeOnly},"callTypes":${JSON.stringify(this.callTypes)}}`;
+      `"callTypes":${JSON.stringify(this.callTypes)}}`;
   }
 
   static fromJson(jsonStr: string): ForwardRule {
@@ -154,7 +152,6 @@ export class ForwardRule {
       rule.targetServerIds = (obj['targetServerIds'] as string[]) ?? rule.targetServerIds;
       rule.titleTemplate = (obj['titleTemplate'] as string) ?? rule.titleTemplate;
       rule.bodyTemplate = (obj['bodyTemplate'] as string) ?? rule.bodyTemplate;
-      rule.codeOnly = (obj['codeOnly'] as boolean) ?? rule.codeOnly;
       rule.callTypes = (obj['callTypes'] as string[]) ?? rule.callTypes;
 
       const rawConditions = obj['conditions'] as Object[] | undefined;

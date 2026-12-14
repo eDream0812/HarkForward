@@ -2,10 +2,10 @@ import { ServerType } from '../utils/ServerTypes';
 import { TemplateTagBar } from './TemplateTagBar';
 
 const TEMPLATE_TAG_PATTERN: string =
-  '(\\[(?:app|bundle|title|content|additional|sender|caller|callType|time|rule|msg|org_content)\\])';
+  '(\\[(?:app|bundle|title|content|additional|sender|caller|callType|time|rule|msg|org_content|verification_code)\\])';
 
 const WEBHOOK_TAG_PATTERN: string =
-  '(\\[(?:from|content|msg|org_content|title|card_slot|timestamp|sign|device_mark|app_version|receive_time)\\])';
+  '(\\[(?:from|content|msg|org_content|title|verification_code|card_slot|timestamp|sign|device_mark|app_version|receive_time)\\])';
 
 const TITLE_SLOT_BASE: number = 0;
 const BODY_SLOT_BASE: number = 16;
@@ -43,6 +43,7 @@ function templateTagLabel(tag: string): string {
   if (tag === '[callType]') return '通话类型';
   if (tag === '[time]') return '时间';
   if (tag === '[rule]') return '规则名';
+  if (tag === '[verification_code]') return '验证码';
   if (tag === '[msg]') return '消息内容';
   if (tag === '[org_content]') return '原始内容';
   if (tag === '[from]') return '来源应用';

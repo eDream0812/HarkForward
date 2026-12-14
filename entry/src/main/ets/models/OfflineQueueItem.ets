@@ -5,13 +5,16 @@ export class OfflineQueuePayload {
   body: string = '';
   /** true 表示标题仍需 BarkSender 自动加 [应用名] 前缀 */
   prefixAppName: boolean = true;
+  /** 渲染时提取到的验证码，补发时供 Webhook Params 的 [verification_code] 使用 */
+  verificationCode: string = '';
 
   toObject(): Record<string, Object> {
     return {
       'serverId': this.serverId,
       'title': this.title,
       'body': this.body,
-      'prefixAppName': this.prefixAppName
+      'prefixAppName': this.prefixAppName,
+      'verificationCode': this.verificationCode
     };
   }
 
@@ -21,6 +24,7 @@ export class OfflineQueuePayload {
     payload.title = (obj['title'] as string) ?? payload.title;
     payload.body = (obj['body'] as string) ?? payload.body;
     payload.prefixAppName = (obj['prefixAppName'] as boolean) ?? payload.prefixAppName;
+    payload.verificationCode = (obj['verificationCode'] as string) ?? payload.verificationCode;
     return payload;
   }
 }

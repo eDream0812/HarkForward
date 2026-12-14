@@ -37,8 +37,6 @@ export class ForwardRuleMatchResult {
   /** 每个目标服务器对应的首个命中规则（顺序与规则列表一致） */
   targets: ForwardRuleTarget[] = [];
   matchedRuleNames: string[] = [];
-  /** 任一命中规则要求短信只保留验证码 */
-  codeOnlyMatched: boolean = false;
   reason: string = '';
 }
 
@@ -72,9 +70,6 @@ export class ForwardRuleMatcher {
         continue;
       }
       result.matchedRuleNames.push(rule.name.length > 0 ? rule.name : '未命名规则');
-      if (rule.codeOnly) {
-        result.codeOnlyMatched = true;
-      }
       if (rule.targetAllServers) {
         for (let s = 0; s < enabledServerIds.length; s++) {
           ForwardRuleMatcher.addTarget(result.targets, enabledServerIds[s], rule);

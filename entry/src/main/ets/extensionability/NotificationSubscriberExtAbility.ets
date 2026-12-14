@@ -23,12 +23,13 @@ import {
   ForwardRuleTarget
 } from '../utils/ForwardRuleMatcher';
 import { MessageTemplate, RenderedMessage, TemplateContext } from '../utils/MessageTemplate';
+import { VerificationCodeUtil } from '../utils/VerificationCodeUtil';
 import { AppConstants, RecordStatus } from '../utils/Constants';
 import { RuleType } from '../models/ForwardRule';
 
 export default class NotificationSubscriberExtAbility extends NotificationSubscriberExtensionAbility {
 
-  /** 系统短信应用包名（用户确认）：仅其通知参与验证码精简 */
+  /** 系统短信应用包名（用户确认）：其通知才按短信规则匹配 */
   private static readonly SMS_BUNDLE: string = 'com.ohos.mms';
 
   onDestroy(): void {
@@ -127,6 +128,9 @@ export default class NotificationSubscriberExtAbility extends NotificationSubscr
         return;
       }
       Logger.info(`Extracted: appName=${extracted.appName}, title=${extracted.title}, body=${extracted.body}`);
+      const verificationCode: string = VerificationCodeUtil.extract(
+        extracted.body.length > 0 ? extracted.body : extracted.title
+      );
 
       const record = new NotificationRecord();
       record.bundleName = extracted.bundleName;
@@ -134,6 +138,7 @@ export default class NotificationSubscriberExtAbility extends NotificationSubscr
       record.title = extracted.title;
       record.body = extracted.body;
       record.additionalText = extracted.additionalText;
+      record.verificationCode = verificationCode;
       record.hashCode = extracted.hashCode;
       record.receiveTime = Date.now();
 
@@ -190,13 +195,6 @@ export default class NotificationSubscriberExtAbility extends NotificationSubscr
         return;
       }
 
-      if (ruleType === RuleType.SMS && matchResult.codeOnlyMatched && this.trySimplifySmsCode(extracted)) {
-        record.title = extracted.title;
-        record.body = extracted.body;
-        record.additionalText = extracted.additionalText;
-        Logger.info('SMS verification code simplified');
-      }
-
       Logger.info(`Rule match: rules=${matchResult.matchedRuleNames.join(',')}, targets=${eligibleServers.length}`);
 
       record.status = RecordStatus.PENDING;
@@ -220,6 +218,7 @@ export default class NotificationSubscriberExtAbility extends NotificationSubscr
         templateContext.additionalText = extracted.additionalText;
         templateContext.sender = ruleType === RuleType.SMS ? originalTitle : '';
         templateContext.ruleName = target ? target.ruleName : (matchResult.matchedRuleNames[0] ?? '');
+        templateContext.verificationCode = verificationCode;
         templateContext.receiveTime = record.receiveTime;
         const rendered: RenderedMessage = MessageTemplate.resolve(
           appConfig.titleTemplate,
@@ -237,9 +236,11 @@ export default class NotificationSubscriberExtAbility extends NotificationSubscr
         payload.title = rendered.title;
         payload.body = rendered.body;
         payload.prefixAppName = !rendered.titleCustom;
+        payload.verificationCode = verificationCode;
         payloads.push(payload);
         sendTasks.push(
-          BarkSender.send(server, rendered.title, rendered.body, extracted.appName, false, !rendered.titleCustom)
+          BarkSender.send(server, rendered.title, rendered.body, extracted.appName, false,
+            !rendered.titleCustom, verificationCode)
         );
       }
 
@@ -450,39 +451,6 @@ export default class NotificationSubscriberExtAbility extends NotificationSubscr
     }
 
     return result;
-  }
-
-  /**
-   * 短信验证码精简：命中关键词且能提取到 4-8 位验证码时改写 extracted，
-   * 返回是否改写。改写后历史记录与推送内容自然一致（均基于 extracted）。
-   * 提取不到验证码时不改写，照常转发整条短信。
-   */
-  private trySimplifySmsCode(extracted: NotificationExtracted): boolean {
-    if (extracted.bundleName !== NotificationSubscriberExtAbility.SMS_BUNDLE) {
-      return false;
-    }
-    const text = extracted.body.length > 0 ? extracted.body : extracted.title;
-    if (text.length === 0) {
-      return false;
-    }
-    // 关键词后 0-12 个非数字字符内的 4-8 位数字视为验证码（排除"10分钟"类干扰）；
-    // 不做独立数字兜底——订单号/金额会被误精简，宁可漏精简不误伤
-    const codePattern =
-      /(?:验证码|校验码|动态码|识别码|确认码|验证代码|授权码|动态密码|security code|verification code|OTP)[^\d]{0,12}(\d{4,8})/i;
-    const match = codePattern.exec(text);
-    if (!match || match.length < 2) {
-      return false;
-    }
-    const code = match[1];
-    // 平台名：短信开头【xx】优先，其次应用名
-    const bracketMatch = /^【([^】]{1,20})】/.exec(text);
-    const platform = bracketMatch && bracketMatch.length >= 2 && bracketMatch[1].length > 0
-      ? bracketMatch[1]
-      : (extracted.appName.length > 0 ? extracted.appName : '短信');
-    extracted.title = `${platform}验证码`;
-    extracted.body = code;
-    extracted.additionalText = '';
-    return true;
   }
 
   /** 固定内容策略：正文始终附带附加文本（通知内容配置已移除） */

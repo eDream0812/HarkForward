@@ -7,6 +7,7 @@ import { NotificationHistoryManager } from '../utils/NotificationHistoryManager'
 import { PreferencesUtil } from '../utils/PreferencesUtil';
 import { BarkSender, BarkSendResult } from '../utils/BarkSender';
 import { MessageTemplate, RenderedMessage, TemplateContext } from '../utils/MessageTemplate';
+import { VerificationCodeUtil } from '../utils/VerificationCodeUtil';
 import { Logger } from '../utils/Logger';
 import { LayoutUtil } from '../utils/LayoutUtil';
 import { UiUtils, MaterialConfig } from '../utils/UiUtils';
@@ -196,6 +197,9 @@ export struct HistoryTab {
         defaultBody = `${defaultBody}\n${record.additionalText}`;
       }
 
+      const verificationCode: string = record.verificationCode.length > 0
+        ? record.verificationCode
+        : VerificationCodeUtil.extract(record.body.length > 0 ? record.body : record.title);
       const tasks: Promise<BarkSendResult>[] = [];
       for (let i = 0; i < servers.length; i++) {
         const server: PushServer = servers[i];
@@ -206,6 +210,7 @@ export struct HistoryTab {
         templateContext.body = record.body;
         templateContext.additionalText = record.additionalText;
         templateContext.receiveTime = record.receiveTime;
+        templateContext.verificationCode = verificationCode;
         const rendered: RenderedMessage = MessageTemplate.resolve(
           appConfig.titleTemplate,
           appConfig.bodyTemplate,
@@ -218,7 +223,8 @@ export struct HistoryTab {
           defaultBody
         );
         tasks.push(
-          BarkSender.send(server, rendered.title, rendered.body, record.appName, false, !rendered.titleCustom)
+          BarkSender.send(server, rendered.title, rendered.body, record.appName, false,
+            !rendered.titleCustom, verificationCode)
         );
       }
 

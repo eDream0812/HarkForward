@@ -7,6 +7,7 @@ import { ServerStore } from '../utils/ServerStore';
 import { ForwardRuleInput, ForwardRuleMatcher } from '../utils/ForwardRuleMatcher';
 import { BarkSendResult, BarkSender } from '../utils/BarkSender';
 import { MessageTemplate, RenderedMessage, TemplateContext } from '../utils/MessageTemplate';
+import { VerificationCodeUtil } from '../utils/VerificationCodeUtil';
 import { PreferencesUtil } from '../utils/PreferencesUtil';
 import { LayoutUtil } from '../utils/LayoutUtil';
 import { UiUtils, MaterialConfig } from '../utils/UiUtils';
@@ -243,6 +244,9 @@ export struct ForwardTab {
     this.isTestingRuleSending = true;
     try {
       const appConfig: AppConfig = await PreferencesUtil.getAppConfig(this.context!);
+      const verificationCode: string = VerificationCodeUtil.extract(
+        input.body.length > 0 ? input.body : input.title
+      );
       const tasks: Promise<BarkSendResult>[] = [];
       for (let i = 0; i < targets.length; i++) {
         const templateContext = new TemplateContext();
@@ -255,6 +259,7 @@ export struct ForwardTab {
         templateContext.caller = input.caller;
         templateContext.callType = rule.ruleType === RuleType.CALL ? callEventLabel(this.testCallType) : '';
         templateContext.ruleName = rule.name;
+        templateContext.verificationCode = verificationCode;
         templateContext.receiveTime = Date.now();
         const rendered: RenderedMessage = MessageTemplate.resolve(
           appConfig.titleTemplate,
@@ -272,7 +277,7 @@ export struct ForwardTab {
           : (rule.ruleType === RuleType.SMS ? '短信' : input.appName);
         tasks.push(BarkSender.send(
           targets[i], rendered.title, rendered.body, sendAppName,
-          rule.ruleType === RuleType.CALL, !rendered.titleCustom
+          rule.ruleType === RuleType.CALL, !rendered.titleCustom, verificationCode
         ));
       }
       const results: BarkSendResult[] = await Promise.all(tasks);
