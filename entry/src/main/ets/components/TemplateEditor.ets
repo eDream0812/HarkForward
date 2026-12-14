@@ -95,6 +95,8 @@ export struct TemplateEditor {
   private bodyLength: number = 0;
   private initializingTitle: boolean = false;
   private initializingBody: boolean = false;
+  private pendingTagRemovalTitle: boolean = false;
+  private pendingTagRemovalBody: boolean = false;
   private lastEmittedTitle: string = '';
   private lastEmittedBody: string = '';
 
@@ -239,7 +241,7 @@ export struct TemplateEditor {
         tagIndex++;
       }
       out += span.value;
-      consumedText += span.value.length;
+      consumedText = start + span.value.length;
     }
     while (tagIndex < tags.length) {
       out += tags[tagIndex];
@@ -265,22 +267,114 @@ export struct TemplateEditor {
       }
       consumedText = start + spans[i].value.length;
     }
-    const tailStart: number = consumedText;
+    let tailStart: number = consumedText;
     while (tagIndex < tags.length) {
       ranges.push([tailStart, tailStart + 1]);
+      tailStart++;
       tagIndex++;
     }
     return ranges;
   }
 
-  private overlapsTag(controller: RichEditorController, tags: string[], start: number, end: number): boolean {
+  // 芯片在 RichEditor 中按 1 个字符参与偏移计算，但 getSpans 拿不到 BuilderSpan，
+  // 因此删除时必须用变更前的 rangeBefore 对照 tagRanges 同步移除标签，否则 serialize 会把删除的标签补回来。
+  private removeDeletedTags(isTitle: boolean, start: number, end: number): void {
+    if (end <= start) {
+      return;
+    }
+    const controller: RichEditorController = isTitle ? this.titleController : this.bodyController;
+    const tags: string[] = isTitle ? this.titleTags : this.bodyTags;
+    if (tags.length === 0) {
+      return;
+    }
     const ranges: number[][] = this.tagRanges(controller, tags);
-    for (let i = 0; i < ranges.length; i++) {
-      if (start < ranges[i][1] && end > ranges[i][0]) {
-        return true;
+    const kept: string[] = [];
+    let removed: boolean = false;
+    for (let i = 0; i < tags.length; i++) {
+      const range: number[] | undefined = ranges[i];
+      if (range !== undefined && start < range[1] && end > range[0]) {
+        removed = true;
+      } else {
+        kept.push(tags[i]);
       }
     }
-    return false;
+    if (!removed) {
+      return;
+    }
+    tags.splice(0, tags.length);
+    for (let i = 0; i < kept.length; i++) {
+      tags.push(kept[i]);
+    }
+    if (isTitle) {
+      this.pendingTagRemovalTitle = true;
+    } else {
+      this.pendingTagRemovalBody = true;
+    }
+  }
+
+  private handleWillChange(isTitle: boolean, start: number, end: number): boolean {
+    if (isTitle ? this.initializingTitle : this.initializingBody) {
+      return true;
+    }
+    this.removeDeletedTags(isTitle, start, end);
+    return true;
+  }
+
+  private onEditorDidChange(isTitle: boolean): void {
+    if (isTitle) {
+      if (this.initializingTitle) {
+        return;
+      }
+      if (this.pendingTagRemovalTitle) {
+        this.pendingTagRemovalTitle = false;
+        this.applyTagRemoval(true);
+        return;
+      }
+    } else {
+      if (this.initializingBody) {
+        return;
+      }
+      if (this.pendingTagRemovalBody) {
+        this.pendingTagRemovalBody = false;
+        this.applyTagRemoval(false);
+        return;
+      }
+    }
+    this.onChanged(isTitle);
+  }
+
+  // 标签被删除后重建编辑器，把剩余芯片的 slot 重新连续编号，保证长按拖动仍按索引工作。
+  private applyTagRemoval(isTitle: boolean): void {
+    const controller: RichEditorController = isTitle ? this.titleController : this.bodyController;
+    const tags: string[] = isTitle ? this.titleTags : this.bodyTags;
+    let caret: number = -1;
+    try {
+      caret = controller.getCaretOffset();
+    } catch (e) {
+      caret = -1;
+    }
+    const raw: string = this.serialize(controller, tags);
+    const base: number = isTitle ? TITLE_SLOT_BASE : BODY_SLOT_BASE;
+    let length: number = 0;
+    if (isTitle) {
+      this.initializingTitle = true;
+      length = this.initEditor(controller, raw, tags, base);
+      this.titleLength = length;
+      this.initializingTitle = false;
+    } else {
+      this.initializingBody = true;
+      length = this.initEditor(controller, raw, tags, base);
+      this.bodyLength = length;
+      this.initializingBody = false;
+    }
+    if (caret >= 0) {
+      try {
+        controller.setCaretOffset(caret < length ? caret : length);
+      } catch (e) {
+        // 光标回填失败不影响删除
+      }
+    }
+    this.onChanged(isTitle);
   }
 
   private tokensFrom(raw: string): TemplateToken[] {
@@ -596,19 +690,24 @@ export struct TemplateEditor {
       }
     }
     const base: number = isTitle ? TITLE_SLOT_BASE : BODY_SLOT_BASE;
-    try {
-      controller.addBuilderSpan(this.chipBuilderAt(base + tags.length), { offset: caret });
-    } catch (e) {
-      return;
-    }
-    const nextTags: string[] = [...tags];
-    nextTags.splice(insertIndex, 0, tag);
-    const raw: string = this.serialize(controller, nextTags);
     if (isTitle) {
       this.initializingTitle = true;
     } else {
       this.initializingBody = true;
     }
+    try {
+      controller.addBuilderSpan(this.chipBuilderAt(base + tags.length), { offset: caret });
+    } catch (e) {
+      if (isTitle) {
+        this.initializingTitle = false;
+      } else {
+        this.initializingBody = false;
+      }
+      return;
+    }
+    const nextTags: string[] = [...tags];
+    nextTags.splice(insertIndex, 0, tag);
+    const raw: string = this.serialize(controller, nextTags);
     const length: number = this.initEditor(controller, raw, tags, base);
     if (isTitle) {
       this.titleLength = length;
@@ -672,10 +771,9 @@ export struct TemplateEditor {
             this.titleOriginY = newValue.globalPosition.y as number;
           })
           .onAppear(() => { if (!this.titleReady) { this.rebuildTitle(); this.titleReady = true; } })
-          .onDidChange(() => { this.onChanged(true); })
+          .onDidChange(() => { this.onEditorDidChange(true); })
           .onWillChange((value: RichEditorChangeValue): boolean => {
-            return !this.overlapsTag(this.titleController, this.titleTags,
-              value.rangeBefore.start ?? 0, value.rangeBefore.end ?? 0);
+            return this.handleWillChange(true, value.rangeBefore.start ?? 0, value.rangeBefore.end ?? 0);
           })
         if (this.overlayVisible && this.overlayFieldIsTitle) {
           this.DragOverlay(true)
@@ -710,10 +808,9 @@ export struct TemplateEditor {
             this.bodyOriginY = newValue.globalPosition.y as number;
           })
           .onAppear(() => { if (!this.bodyReady) { this.rebuildBody(); this.bodyReady = true; } })
-          .onDidChange(() => { this.onChanged(false); })
+          .onDidChange(() => { this.onEditorDidChange(false); })
           .onWillChange((value: RichEditorChangeValue): boolean => {
-            return !this.overlapsTag(this.bodyController, this.bodyTags,
-              value.rangeBefore.start ?? 0, value.rangeBefore.end ?? 0);
+            return this.handleWillChange(false, value.rangeBefore.start ?? 0, value.rangeBefore.end ?? 0);
           })
         if (this.overlayVisible && !this.overlayFieldIsTitle) {
           this.DragOverlay(false)
