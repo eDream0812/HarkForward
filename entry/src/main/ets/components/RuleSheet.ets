@@ -16,8 +16,9 @@ import {
   ruleTypeIndex
 } from '../utils/Labels';
 import { ControlMaterialModifier } from './MaterialModifier';
-import { FormField, FormHint, FormSelectField, FormSubHeading } from './FormFields';
+import { FormField, FormHint, FormPickField, FormSelectField, FormSubHeading } from './FormFields';
 import { TemplateEditor } from './TemplateEditor';
+import { AppPickerPanel } from './AppPickerPanel';
 
 @ComponentV2
 export struct RuleSheet {
@@ -29,9 +30,11 @@ export struct RuleSheet {
   @Event onSave: (rule: ForwardRule) => void = () => {};
   @Event onClose: () => void = () => {};
   @Local draft: ForwardRule = new ForwardRule();
+  @Local pickerConditionId: string = '';
 
   @Monitor('show')
   onShowChange(): void {
+    this.pickerConditionId = '';
     if (this.show) {
       this.draft = this.editingRule ? this.editingRule.clone() : new ForwardRule();
       if (!this.editingRule) {
@@ -44,13 +47,17 @@ export struct RuleSheet {
     Column()
       .width(0)
       .height(0)
-      .bindSheet(this.show, this.SheetForm(), {
+      .bindSheet(this.show, this.SheetContent(), {
         detents: [SheetSize.LARGE],
         showClose: true,
         dragBar: false,
         title: {
-          title: this.editingRule ? '编辑转发规则' : '新建转发规则',
-          subtitle: ruleCombineLabel(this.draft.combineMode)
+          title: this.pickerConditionId.length > 0
+            ? '选择应用'
+            : (this.editingRule ? '编辑转发规则' : '新建转发规则'),
+          subtitle: this.pickerConditionId.length > 0
+            ? '点击应用写入匹配值'
+            : ruleCombineLabel(this.draft.combineMode)
         },
         systemMaterial: MaterialConfig.sheet(),
         onDisappear: () => { this.onClose(); }
@@ -58,7 +65,26 @@ export struct RuleSheet {
   }
 
   @Builder
-  SheetForm(): void {
+  SheetContent(): void {
+    Column() {
+      if (this.pickerConditionId.length > 0) {
+        AppPickerPanel({
+          selectedValue: this.pickerSelectedValue(),
+          initialQuery: '',
+          useAppName: this.pickerUsesAppName(),
+          onPick: (bundleName: string, appName: string) => { this.applyPickedApp(bundleName, appName); },
+          onCancel: () => { this.closeAppPicker(); }
+        })
+      } else {
+        this.RuleForm()
+      }
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  @Builder
+  RuleForm(): void {
     Column() {
       Scroll() {
         Column() {
@@ -124,11 +150,21 @@ export struct RuleSheet {
                   condition.mode = RULE_MODE_VALUES[modeIndex] ?? RULE_MODE_VALUES[0];
                 }
               })
-              FormField({
-                label: '匹配值', placeholder: this.valuePlaceholder(condition.mode),
-                text: condition.value, password: false,
-                onChange: (value: string) => { condition.value = value; }
-              })
+              if (this.draft.ruleType === RuleType.APP &&
+                (condition.field === RuleField.APP_NAME || condition.field === RuleField.BUNDLE_NAME)) {
+                FormPickField({
+                  label: '匹配值', value: condition.value,
+                  placeholder: condition.field === RuleField.APP_NAME ? '点击选择应用名称' : '点击选择应用包名',
+                  actionText: '选择应用',
+                  onPick: () => { this.openAppPicker(condition); }
+                })
+              } else {
+                FormField({
+                  label: '匹配值', placeholder: this.valuePlaceholder(condition.mode),
+                  text: condition.value, password: false,
+                  onChange: (value: string) => { condition.value = value; }
+                })
+              }
               Divider().color($r('app.color.divider')).margin({ top: 14 })
             }
             .width('100%')
@@ -309,6 +345,39 @@ export struct RuleSheet {
       return '如：验证码\\s*\\d{4,8}';
     }
     return '输入匹配内容';
+  }
+
+  private pickerSelectedValue(): string {
+    const target: RuleCondition | undefined =
+      this.draft.conditions.find((condition: RuleCondition): boolean => condition.id === this.pickerConditionId);
+    return target ? target.value : '';
+  }
+
+  private pickerUsesAppName(): boolean {
+    const target: RuleCondition | undefined =
+      this.draft.conditions.find((condition: RuleCondition): boolean => condition.id === this.pickerConditionId);
+    return target !== undefined && target.field === RuleField.APP_NAME;
+  }
+
+  private openAppPicker(condition: RuleCondition): void {
+    this.pickerConditionId = condition.id;
+  }
+
+  private closeAppPicker(): void {
+    this.pickerConditionId = '';
+  }
+
+  private applyPickedApp(bundleName: string, appName: string): void {
+    const target: RuleCondition | undefined =
+      this.draft.conditions.find((condition: RuleCondition): boolean => condition.id === this.pickerConditionId);
+    if (target) {
+      if (target.field === RuleField.APP_NAME) {
+        target.value = appName.length > 0 ? appName : bundleName;
+      } else {
+        target.value = bundleName;
+      }
+    }
+    this.pickerConditionId = '';
   }
 
   private addCondition(): void {
