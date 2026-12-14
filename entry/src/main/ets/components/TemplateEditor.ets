@@ -1,7 +1,11 @@
+import { ServerType } from '../utils/ServerTypes';
 import { TemplateTagBar } from './TemplateTagBar';
 
 const TEMPLATE_TAG_PATTERN: string =
   '(\\[(?:app|bundle|title|content|additional|sender|caller|callType|time|rule|msg|org_content)\\])';
+
+const WEBHOOK_TAG_PATTERN: string =
+  '(\\[(?:from|content|msg|org_content|title|card_slot|timestamp|sign|device_mark|app_version|receive_time)\\])';
 
 const TITLE_SLOT_BASE: number = 0;
 const BODY_SLOT_BASE: number = 16;
@@ -39,6 +43,15 @@ function templateTagLabel(tag: string): string {
   if (tag === '[callType]') return '通话类型';
   if (tag === '[time]') return '时间';
   if (tag === '[rule]') return '规则名';
+  if (tag === '[msg]') return '消息内容';
+  if (tag === '[org_content]') return '原始内容';
+  if (tag === '[from]') return '来源应用';
+  if (tag === '[card_slot]') return '卡片标题';
+  if (tag === '[timestamp]') return '时间戳';
+  if (tag === '[sign]') return '签名';
+  if (tag === '[device_mark]') return '设备标识';
+  if (tag === '[app_version]') return '应用版本';
+  if (tag === '[receive_time]') return '接收时间';
   return tag;
 }
 
@@ -49,6 +62,12 @@ export struct TemplateEditor {
   @Param templateType: string = 'all';
   @Param fieldKey: string = 'template';
   @Param editable: boolean = true;
+  /** 单字段模式：只渲染一个多行编辑器（Webhook Params 等），值走 body/onBodyChange */
+  @Param singleField: boolean = false;
+  /** 单字段模式下的字段标题；为空时不显示标题 */
+  @Param fieldLabel: string = '';
+  @Param labelMarginTop: Length = 14;
+  @Param placeholder: string = '点击下方标签插入变量';
   @Event onTitleChange: (value: string) => void = () => {};
   @Event onBodyChange: (value: string) => void = () => {};
   @Local activeField: string = 'body';
@@ -118,7 +137,8 @@ export struct TemplateEditor {
 
   private parse(value: string): TemplateParseResult {
     const result = new TemplateParseResult();
-    const regex = new RegExp(TEMPLATE_TAG_PATTERN, 'g');
+    const pattern: string = this.templateType === ServerType.WEBHOOK ? WEBHOOK_TAG_PATTERN : TEMPLATE_TAG_PATTERN;
+    const regex = new RegExp(pattern, 'g');
     let lastIndex: number = 0;
     let match = regex.exec(value);
     while (match !== null) {
@@ -744,46 +764,50 @@ export struct TemplateEditor {
 
   build(): void {
     Column() {
-      Text('标题模板（可选）')
-        .fontSize(13).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: 14, bottom: 6 })
-      Stack({ alignContent: Alignment.TopStart }) {
-        RichEditor({ controller: this.titleController })
-          .id(this.titleId())
-          .width('100%')
-          .height(44)
-          .backgroundColor($r('app.color.surface_variant'))
-          .borderRadius(10)
-          .padding({ left: 10, right: 10, top: 11, bottom: 1 })
-          .placeholder('点击下方标签插入变量', { fontColor: $r('app.color.text_tertiary') })
-          .maxLines(1)
-          .opacity(this.overlayVisible && this.overlayFieldIsTitle ? 0 : 1)
-          .enabled(this.editable)
-          .onTouch((event: TouchEvent) => {
-            if (event.type === TouchType.Down) {
-              this.activeField = 'title';
-            } else if (this.overlayVisible && (event.type === TouchType.Up || event.type === TouchType.Cancel)) {
-              this.endTagDrag();
-            }
-          })
-          .onFocus(() => { this.activeField = 'title'; })
-          .onAreaChange((oldValue: Area, newValue: Area) => {
-            this.titleOriginX = newValue.globalPosition.x as number;
-            this.titleOriginY = newValue.globalPosition.y as number;
-          })
-          .onAppear(() => { if (!this.titleReady) { this.rebuildTitle(); this.titleReady = true; } })
-          .onDidChange(() => { this.onEditorDidChange(true); })
-          .onWillChange((value: RichEditorChangeValue): boolean => {
-            return this.handleWillChange(true, value.rangeBefore.start ?? 0, value.rangeBefore.end ?? 0);
-          })
-        if (this.overlayVisible && this.overlayFieldIsTitle) {
-          this.DragOverlay(true)
+      if (!this.singleField) {
+        Text('标题模板（可选）')
+          .fontSize(13).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: this.labelMarginTop, bottom: 6 })
+        Stack({ alignContent: Alignment.TopStart }) {
+          RichEditor({ controller: this.titleController })
+            .id(this.titleId())
+            .width('100%')
+            .height(44)
+            .backgroundColor($r('app.color.surface_variant'))
+            .borderRadius(10)
+            .padding({ left: 10, right: 10, top: 11, bottom: 1 })
+            .placeholder(this.placeholder, { fontColor: $r('app.color.text_tertiary') })
+            .maxLines(1)
+            .opacity(this.overlayVisible && this.overlayFieldIsTitle ? 0 : 1)
+            .enabled(this.editable)
+            .onTouch((event: TouchEvent) => {
+              if (event.type === TouchType.Down) {
+                this.activeField = 'title';
+              } else if (this.overlayVisible && (event.type === TouchType.Up || event.type === TouchType.Cancel)) {
+                this.endTagDrag();
+              }
+            })
+            .onFocus(() => { this.activeField = 'title'; })
+            .onAreaChange((oldValue: Area, newValue: Area) => {
+              this.titleOriginX = newValue.globalPosition.x as number;
+              this.titleOriginY = newValue.globalPosition.y as number;
+            })
+            .onAppear(() => { if (!this.titleReady) { this.rebuildTitle(); this.titleReady = true; } })
+            .onDidChange(() => { this.onEditorDidChange(true); })
+            .onWillChange((value: RichEditorChangeValue): boolean => {
+              return this.handleWillChange(true, value.rangeBefore.start ?? 0, value.rangeBefore.end ?? 0);
+            })
+          if (this.overlayVisible && this.overlayFieldIsTitle) {
+            this.DragOverlay(true)
+          }
         }
+        .width('100%')
+        .height(44)
       }
-      .width('100%')
-      .height(44)
 
-      Text('内容模板（可选）')
-        .fontSize(13).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: 14, bottom: 6 })
+      if (!this.singleField || this.fieldLabel.length > 0) {
+        Text(this.singleField ? this.fieldLabel : '内容模板（可选）')
+          .fontSize(13).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: this.labelMarginTop, bottom: 6 })
+      }
       Stack({ alignContent: Alignment.TopStart }) {
         RichEditor({ controller: this.bodyController })
           .id(this.bodyId())
@@ -792,7 +816,7 @@ export struct TemplateEditor {
           .backgroundColor($r('app.color.surface_variant'))
           .borderRadius(10)
           .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-          .placeholder('点击下方标签插入变量', { fontColor: $r('app.color.text_tertiary') })
+          .placeholder(this.placeholder, { fontColor: $r('app.color.text_tertiary') })
           .opacity(this.overlayVisible && !this.overlayFieldIsTitle ? 0 : 1)
           .enabled(this.editable)
           .onTouch((event: TouchEvent) => {

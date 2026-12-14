@@ -1,4 +1,5 @@
 import { RuleType } from '../models/ForwardRule';
+import { ServerType } from '../utils/ServerTypes';
 
 class TemplateTagDef {
   label: string = '';
@@ -36,6 +37,21 @@ function tagsForType(templateType: string): TemplateTagDef[] {
       new TemplateTagDef('附加文本', '[additional]'),
       new TemplateTagDef('时间', '[time]'),
       new TemplateTagDef('规则名', '[rule]')
+    ];
+  }
+  if (templateType === ServerType.WEBHOOK) {
+    return [
+      new TemplateTagDef('来源应用', '[from]'),
+      new TemplateTagDef('内容', '[content]'),
+      new TemplateTagDef('消息内容', '[msg]'),
+      new TemplateTagDef('原始内容', '[org_content]'),
+      new TemplateTagDef('标题', '[title]'),
+      new TemplateTagDef('卡片标题', '[card_slot]'),
+      new TemplateTagDef('时间戳', '[timestamp]'),
+      new TemplateTagDef('签名', '[sign]'),
+      new TemplateTagDef('设备标识', '[device_mark]'),
+      new TemplateTagDef('应用版本', '[app_version]'),
+      new TemplateTagDef('接收时间', '[receive_time]')
     ];
   }
   // 全局/服务器模板：三种来源共用

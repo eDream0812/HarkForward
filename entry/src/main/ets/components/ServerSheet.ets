@@ -304,13 +304,18 @@ export struct ServerSheet {
               editable: !this.locked,
               onSelect: (index: number) => { this.draft.webhookMethod = index; }
             })
-            FormField({
-              label: '消息模板（Params） (可选)', placeholder: '如: {"text": "[msg]"} 或 text=[msg]',
-              text: this.draft.webhookParams, password: false, editable: !this.locked,
-              onChange: (value: string) => { this.draft.webhookParams = value; }
+            TemplateEditor({
+              body: this.draft.webhookParams,
+              templateType: 'webhook',
+              fieldKey: 'webhook_params',
+              singleField: true,
+              fieldLabel: '消息模板（Params） (可选)',
+              labelMarginTop: 16,
+              placeholder: '如: {"text": "[msg]"} 或 text=[msg]',
+              editable: !this.locked,
+              onBodyChange: (value: string) => { this.draft.webhookParams = value; }
             })
             FormHint({ text: '以 { 开头按 JSON 报文发送；否则按表单提交；留空时 GET 追加 from/content 参数、POST 发送默认表单' })
-            FormHint({ text: '可用标签：[from] [content] [msg] [org_content] [title] [card_slot] [timestamp] [sign] [device_mark] [app_version] [receive_time]' })
             Row() {
               Text('自定义Headers (可选)')
                 .fontSize(13)
