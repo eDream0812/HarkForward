@@ -1,4 +1,5 @@
 import { common } from '@kit.AbilityKit';
+import { pasteboard } from '@kit.BasicServicesKit';
 import { preferences } from '@kit.ArkData';
 import { NotificationRecord } from '../models/NotificationRecord';
 import { PushServer } from '../models/PushServer';
@@ -127,6 +128,17 @@ export struct HistoryTab {
 
   private showToast(message: string): void {
     UiUtils.showToast(this.getUIContext(), message);
+  }
+
+  private async copyBundleName(bundleName: string): Promise<void> {
+    try {
+      const data: pasteboard.PasteData = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, bundleName);
+      await pasteboard.getSystemPasteboard().setData(data);
+      this.showToast('包名已复制');
+    } catch (e) {
+      Logger.error('Copy bundle name failed', e);
+      this.showToast('复制失败');
+    }
   }
 
   private async clearHistory(): Promise<void> {
@@ -451,7 +463,7 @@ export struct HistoryTab {
           Column() {
             this.DetailRow('状态', UiUtils.statusText(this.selectedRecord.status), UiUtils.statusColor(this.selectedRecord.status))
             this.DetailRow('来源应用', this.selectedRecord.appName || '未知', $r('app.color.text_primary'))
-            this.DetailRow('应用包名', this.selectedRecord.bundleName || '-', $r('app.color.text_secondary'))
+            this.BundleNameRow(this.selectedRecord.bundleName)
             this.DetailRow('通知标题', this.selectedRecord.title || '-', $r('app.color.text_primary'))
             this.DetailRowMultiLine('通知内容', this.selectedRecord.body || '-', $r('app.color.text_primary'))
 
@@ -508,6 +520,31 @@ export struct HistoryTab {
     .width('100%')
     .height('100%')
     .padding({ left: 20, right: 20, top: 16, bottom: 16 })
+  }
+
+  @Builder
+  BundleNameRow(bundleName: string): void {
+    Row() {
+      Text('应用包名')
+        .fontSize(13)
+        .fontColor($r('app.color.text_tertiary'))
+        .constraintSize({ minWidth: 72 })
+      Text(bundleName.length > 0 ? bundleName : '-')
+        .fontSize(14)
+        .fontColor($r('app.color.text_secondary'))
+        .layoutWeight(1)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      if (bundleName.length > 0) {
+        Button('复制', { buttonStyle: ButtonStyleMode.TEXTUAL, controlSize: ControlSize.SMALL })
+          .fontColor($r('app.color.warning'))
+          .onClick(() => {
+            this.copyBundleName(bundleName);
+          })
+      }
+    }
+    .width('100%')
+    .margin({ top: 8, bottom: 8 })
   }
 
   @Builder
