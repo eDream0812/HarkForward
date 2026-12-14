@@ -764,6 +764,45 @@ export struct TemplateEditor {
 
   build(): void {
     Column() {
+      if (!this.singleField || this.fieldLabel.length > 0) {
+        Text(this.singleField ? this.fieldLabel : '内容模板（可选）')
+          .fontSize(13).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: this.labelMarginTop, bottom: 6 })
+      }
+      Stack({ alignContent: Alignment.TopStart }) {
+        RichEditor({ controller: this.bodyController })
+          .id(this.bodyId())
+          .width('100%')
+          .constraintSize({ minHeight: 90 })
+          .backgroundColor($r('app.color.surface_variant'))
+          .borderRadius(10)
+          .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+          .placeholder(this.placeholder, { fontColor: $r('app.color.text_tertiary') })
+          .opacity(this.overlayVisible && !this.overlayFieldIsTitle ? 0 : 1)
+          .enabled(this.editable)
+          .onTouch((event: TouchEvent) => {
+            if (event.type === TouchType.Down) {
+              this.activeField = 'body';
+            } else if (this.overlayVisible && (event.type === TouchType.Up || event.type === TouchType.Cancel)) {
+              this.endTagDrag();
+            }
+          })
+          .onFocus(() => { this.activeField = 'body'; })
+          .onAreaChange((oldValue: Area, newValue: Area) => {
+            this.bodyOriginX = newValue.globalPosition.x as number;
+            this.bodyOriginY = newValue.globalPosition.y as number;
+          })
+          .onAppear(() => { if (!this.bodyReady) { this.rebuildBody(); this.bodyReady = true; } })
+          .onDidChange(() => { this.onEditorDidChange(false); })
+          .onWillChange((value: RichEditorChangeValue): boolean => {
+            return this.handleWillChange(false, value.rangeBefore.start ?? 0, value.rangeBefore.end ?? 0);
+          })
+        if (this.overlayVisible && !this.overlayFieldIsTitle) {
+          this.DragOverlay(false)
+        }
+      }
+      .width('100%')
+      .constraintSize({ minHeight: 90 })
+
       if (!this.singleField) {
         Text('标题模板（可选）')
           .fontSize(13).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: this.labelMarginTop, bottom: 6 })
@@ -803,45 +842,6 @@ export struct TemplateEditor {
         .width('100%')
         .height(44)
       }
-
-      if (!this.singleField || this.fieldLabel.length > 0) {
-        Text(this.singleField ? this.fieldLabel : '内容模板（可选）')
-          .fontSize(13).fontColor($r('app.color.text_tertiary')).width('100%').margin({ top: this.labelMarginTop, bottom: 6 })
-      }
-      Stack({ alignContent: Alignment.TopStart }) {
-        RichEditor({ controller: this.bodyController })
-          .id(this.bodyId())
-          .width('100%')
-          .constraintSize({ minHeight: 90 })
-          .backgroundColor($r('app.color.surface_variant'))
-          .borderRadius(10)
-          .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-          .placeholder(this.placeholder, { fontColor: $r('app.color.text_tertiary') })
-          .opacity(this.overlayVisible && !this.overlayFieldIsTitle ? 0 : 1)
-          .enabled(this.editable)
-          .onTouch((event: TouchEvent) => {
-            if (event.type === TouchType.Down) {
-              this.activeField = 'body';
-            } else if (this.overlayVisible && (event.type === TouchType.Up || event.type === TouchType.Cancel)) {
-              this.endTagDrag();
-            }
-          })
-          .onFocus(() => { this.activeField = 'body'; })
-          .onAreaChange((oldValue: Area, newValue: Area) => {
-            this.bodyOriginX = newValue.globalPosition.x as number;
-            this.bodyOriginY = newValue.globalPosition.y as number;
-          })
-          .onAppear(() => { if (!this.bodyReady) { this.rebuildBody(); this.bodyReady = true; } })
-          .onDidChange(() => { this.onEditorDidChange(false); })
-          .onWillChange((value: RichEditorChangeValue): boolean => {
-            return this.handleWillChange(false, value.rangeBefore.start ?? 0, value.rangeBefore.end ?? 0);
-          })
-        if (this.overlayVisible && !this.overlayFieldIsTitle) {
-          this.DragOverlay(false)
-        }
-      }
-      .width('100%')
-      .constraintSize({ minHeight: 90 })
 
       TemplateTagBar({
         templateType: this.templateType,
