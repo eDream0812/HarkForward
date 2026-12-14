@@ -258,8 +258,8 @@ export struct StatusTab {
       UiUtils.showAlert(
         this.getUIContext(),
         '配置不完整',
-        '请先前往设置页面添加并启用至少一个推送服务器',
-        '去设置'
+        '请先前往「转发」页添加并启用至少一个推送服务器',
+        '知道了'
       );
       return;
     }
@@ -278,8 +278,8 @@ export struct StatusTab {
       UiUtils.showAlert(
         this.getUIContext(),
         '加密配置不完整',
-        '请前往「设置」页完成加密推送配置后再开启转发',
-        '去设置'
+        '请前往「转发」页的服务器配置完成加密推送设置后再开启转发',
+        '知道了'
       );
       return;
     }
@@ -608,11 +608,12 @@ export struct StatusTab {
         .fontColor($r('app.color.text_primary'))
         .margin({ bottom: 12 })
 
-      this.GuideStep('1', '在设置页添加推送服务器（支持 Bark 和 Hotify）')
-      this.GuideStep('2', '点击「授权通知访问」允许应用读取系统通知')
-      this.GuideStep('3', '点击「授权访问蓝牙设备用于监听通知」完成蓝牙设备授权')
-      this.GuideStep('4', '在「转发」页配置规则，只有命中规则的通知才会被转发')
-      this.GuideStep('5', '点击「开始转发」启动通知监听')
+      this.GuideStep('1', '点击「授权通知访问」，在系统设置中允许应用读取通知')
+      this.GuideStep('2', '点击「授权访问蓝牙设备用于监听通知」，绑定已配对的蓝牙设备')
+      this.GuideStep('3', '前往「转发」页添加并启用推送服务器（支持 Bark、ntfy、钉钉、飞书、企业微信、Webhook 等）')
+      this.GuideStep('4', '在「转发」页新建应用通知、短信或通话规则，只有命中规则的内容才会被转发')
+      this.GuideStep('5', '回到本页点击「发送测试推送」，验证服务器配置是否正确')
+      this.GuideStep('6', '点击「开始转发」启动通知监听')
     }
     .width('100%')
     .padding(16)
