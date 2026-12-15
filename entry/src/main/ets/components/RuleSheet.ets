@@ -31,6 +31,7 @@ export struct RuleSheet {
   @Event onClose: () => void = () => {};
   @Local draft: ForwardRule = new ForwardRule();
   @Local pickerConditionId: string = '';
+  private formScroller: Scroller = new Scroller();
 
   @Monitor('show')
   onShowChange(): void {
@@ -44,49 +45,60 @@ export struct RuleSheet {
   }
 
   build(): void {
-    Column()
-      .width(0)
-      .height(0)
-      .bindSheet(this.show, this.SheetContent(), {
-        detents: [SheetSize.LARGE],
-        showClose: true,
-        dragBar: false,
-        title: {
-          title: this.pickerConditionId.length > 0
-            ? '选择应用'
-            : (this.editingRule ? '编辑转发规则' : '新建转发规则'),
-          subtitle: this.pickerConditionId.length > 0
-            ? '点击应用写入匹配值'
-            : ruleCombineLabel(this.draft.combineMode)
-        },
-        systemMaterial: MaterialConfig.sheet(),
-        onDisappear: () => { this.onClose(); }
-      })
+    Stack() {
+      Column()
+        .width(0)
+        .height(0)
+        .bindSheet(this.show, this.SheetContent(), {
+          detents: [SheetSize.LARGE],
+          showClose: true,
+          dragBar: false,
+          title: {
+            title: this.editingRule ? '编辑转发规则' : '新建转发规则',
+            subtitle: ruleCombineLabel(this.draft.combineMode)
+          },
+          systemMaterial: MaterialConfig.sheet(),
+          onDisappear: () => { this.onClose(); }
+        })
+      Column()
+        .width(0)
+        .height(0)
+        .bindSheet(this.pickerConditionId.length > 0, this.AppPickerSheet(), {
+          detents: [SheetSize.LARGE],
+          showClose: false,
+          dragBar: false,
+          systemMaterial: MaterialConfig.sheet(),
+          onDisappear: () => { this.pickerConditionId = ''; }
+        })
+    }
+    .width(0)
+    .height(0)
   }
 
   @Builder
   SheetContent(): void {
     Column() {
-      if (this.pickerConditionId.length > 0) {
-        AppPickerPanel({
-          selectedValue: this.pickerSelectedValue(),
-          initialQuery: '',
-          useAppName: this.pickerUsesAppName(),
-          onPick: (bundleName: string, appName: string) => { this.applyPickedApp(bundleName, appName); },
-          onCancel: () => { this.closeAppPicker(); }
-        })
-      } else {
-        this.RuleForm()
-      }
+      this.RuleForm()
     }
     .width('100%')
     .height('100%')
   }
 
   @Builder
+  AppPickerSheet(): void {
+    AppPickerPanel({
+      selectedValue: this.pickerSelectedValue(),
+      initialQuery: '',
+      useAppName: this.pickerUsesAppName(),
+      onPick: (bundleName: string, appName: string) => { this.applyPickedApp(bundleName, appName); },
+      onCancel: () => { this.closeAppPicker(); }
+    })
+  }
+
+  @Builder
   RuleForm(): void {
     Column() {
-      Scroll() {
+      Scroll(this.formScroller) {
         Column() {
           FormField({
             label: '规则名称（可选）', placeholder: '如：短信验证码',
@@ -370,9 +382,13 @@ export struct RuleSheet {
   }
 
   private addCondition(): void {
+    const yOffset: number = this.formScroller.offset()?.yOffset ?? 0;
     const condition = new RuleCondition();
     condition.field = this.defaultFieldForType(this.draft.ruleType);
     this.draft.conditions = [...this.draft.conditions, condition];
+    setTimeout(() => {
+      this.formScroller.scrollTo({ xOffset: 0, yOffset: yOffset });
+    }, 0);
   }
 
   private removeCondition(index: number): void {
