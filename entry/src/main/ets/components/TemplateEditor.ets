@@ -691,6 +691,9 @@ export struct TemplateEditor {
   }
 
   private insertTag(tag: string): void {
+    if (!this.editable) {
+      return;
+    }
     const isTitle: boolean = this.activeField === 'title';
     const controller: RichEditorController = isTitle ? this.titleController : this.bodyController;
     const tags: string[] = isTitle ? this.titleTags : this.bodyTags;
@@ -846,6 +849,7 @@ export struct TemplateEditor {
 
       TemplateTagBar({
         templateType: this.templateType,
+        editable: this.editable,
         onInsert: (tag: string) => { this.insertTag(tag); }
       })
         .margin({ top: 12 })

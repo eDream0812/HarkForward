@@ -76,6 +76,7 @@ function tagsForType(templateType: string): TemplateTagDef[] {
 @ComponentV2
 export struct TemplateTagBar {
   @Param templateType: string = 'all';
+  @Param editable: boolean = true;
   @Event onInsert: (tag: string) => void = () => {};
   @Local tags: TemplateTagDef[] = [];
 
@@ -103,7 +104,13 @@ export struct TemplateTagBar {
             .border({ width: 1, color: $r('app.color.primary') })
             .backgroundColor($r('app.color.primary_tint'))
             .margin({ right: 8, bottom: 8 })
-            .onClick(() => { this.onInsert(tag.value); })
+            .enabled(this.editable)
+            .opacity(this.editable ? 1 : 0.5)
+            .onClick(() => {
+              if (this.editable) {
+                this.onInsert(tag.value);
+              }
+            })
         }, (tag: TemplateTagDef) => tag.value)
       }
       .width('100%')
