@@ -5,6 +5,7 @@ import { commentManager } from '@kit.AppGalleryKit';
 import { AppConfig } from '../models/AppConfig';
 import { ThemeMode } from '../utils/Constants';
 import { UiUtils } from '../utils/UiUtils';
+import { ConfigBackupSection } from '../components/ConfigBackupSection';
 import { ControlMaterialModifier, MenuMaterialModifier } from '../components/MaterialModifier';
 import { TemplateEditor } from '../components/TemplateEditor';
 import { deviceInfo } from '@kit.BasicServicesKit';
@@ -81,21 +82,33 @@ export struct SettingsTab {
 
   private async loadConfig(): Promise<void> {
     this.isLoading = true;
-    this.appConfig = await PreferencesUtil.getAppConfig(this.context!);
     // 只在首次（输入框还是空的）用磁盘值初始化：用户已经敲过的内容不能被加载覆盖
-    if (this.maxHistoryInput.length === 0) {
-      this.maxHistoryInput = this.appConfig.maxHistoryCount.toString();
-    }
-    this.globalTitleTemplate = this.appConfig.titleTemplate;
-    this.globalBodyTemplate = this.appConfig.bodyTemplate;
-    this.selectedTheme = this.themeToIndex(this.appConfig.themeMode);
-    this.selectedMaterial = this.appConfig.immersiveMaterial ? 0 : 1;
+    const config = await PreferencesUtil.getAppConfig(this.context!);
+    this.syncSettingsFields(config, this.maxHistoryInput.length === 0);
     this.isLoading = false;
     // 加载期间被守卫挡下的改动，在这里补存
     if (this.pendingSave) {
       this.pendingSave = false;
       this.saveAppConfigOnly();
     }
+  }
+
+  private syncSettingsFields(config: AppConfig, updateHistoryInput: boolean): void {
+    this.appConfig = config;
+    if (updateHistoryInput) {
+      this.maxHistoryInput = config.maxHistoryCount.toString();
+    }
+    this.globalTitleTemplate = config.titleTemplate;
+    this.globalBodyTemplate = config.bodyTemplate;
+    this.selectedTheme = this.themeToIndex(config.themeMode);
+    this.selectedMaterial = config.immersiveMaterial ? 0 : 1;
+  }
+
+  private applyImportedSettings(config: AppConfig): void {
+    this.syncSettingsFields(config, true);
+    this.pendingSave = false;
+    this.applyColorMode(config.themeMode);
+    Logger.setFileEnabled(config.logEnabled);
   }
 
   private async loadAppVersion(): Promise<void> {
@@ -232,6 +245,11 @@ export struct SettingsTab {
               }
               this.ThemeSection()
               this.TemplateSection()
+              ConfigBackupSection({
+                locked: this.locked,
+                isActive: this.isActive,
+                onSettingsImported: (config: AppConfig) => { this.applyImportedSettings(config); }
+              })
               this.LogSection()
               this.HistorySection()
               this.AboutSection()

@@ -8,10 +8,24 @@ import { Logger } from './Logger';
 import { AppConstants, ThemeMode } from './Constants';
 import { AssetKeyStore } from './AssetKeyStore';
 import { AsyncLock } from './AsyncLock';
+import { ConfigBackup, ConfigBackupData, ConfigBackupMerge } from './ConfigBackup';
 
 interface ListenerEntry {
   keys: string[];
   callback: Callback<Record<string, preferences.ValueType>>;
+}
+
+interface BackupWrite {
+  key: string;
+  value: string;
+  previous: string;
+  existed: boolean;
+}
+
+export interface ConfigImportResult {
+  merge: ConfigBackupMerge;
+  appConfig: AppConfig | null;
+  materialChanged: boolean;
 }
 
 export class PreferencesUtil {
@@ -276,6 +290,146 @@ export class PreferencesUtil {
         Logger.error(`Failed to save all config: code=${err.code}, message=${err.message}`);
       }
     });
+  }
+
+  // ==================== Config backup ====================
+
+  static async readConfigBackup(context: common.Context): Promise<ConfigBackupData> {
+    return PreferencesUtil.persistenceLock.run(async (): Promise<ConfigBackupData> => {
+      const store = await PreferencesUtil.configBackupStore(context);
+      const serverItems = PreferencesUtil.backupItems(store.getSync(PreferencesUtil.KEY_PUSH_SERVERS, '') as string);
+      const ruleItems = PreferencesUtil.backupItems(store.getSync(PreferencesUtil.KEY_FORWARD_RULES, '') as string);
+      const config = PreferencesUtil.backupAppConfig(store.getSync(PreferencesUtil.KEY_APP_CONFIG, '') as string);
+      return {
+        servers: await PreferencesUtil.backupServers(serverItems),
+        rules: ruleItems.map((item: string): ForwardRule => ForwardRule.fromJson(item)),
+        settings: ConfigBackup.settingsFrom(config)
+      };
+    });
+  }
+
+  static async importConfigBackup(data: ConfigBackupData, applySettings: boolean,
+    context: common.Context): Promise<ConfigImportResult> {
+    return PreferencesUtil.persistenceLock.run(async (): Promise<ConfigImportResult> => {
+      const store = await PreferencesUtil.configBackupStore(context);
+      const serverKey = PreferencesUtil.KEY_PUSH_SERVERS;
+      const ruleKey = PreferencesUtil.KEY_FORWARD_RULES;
+      const serverJson = store.getSync(serverKey, '') as string;
+      const ruleJson = store.getSync(ruleKey, '') as string;
+      const serverItems = PreferencesUtil.backupItems(serverJson);
+      const ruleItems = PreferencesUtil.backupItems(ruleJson);
+      const servers = await PreferencesUtil.backupServers(serverItems);
+      const rules = ruleItems.map((item: string): ForwardRule => ForwardRule.fromJson(item));
+      const merge = ConfigBackup.merge(data, servers, rules);
+      const writes: BackupWrite[] = [];
+      // 原有条目按原 JSON 保留；这里只追加导入项，也不覆盖已有的 Asset Store 别名。
+      if (merge.addedServers.length > 0) {
+        const added = merge.addedServers.map((server: PushServer): string => server.toJson());
+        writes.push({ key: serverKey, value: JSON.stringify(serverItems.concat(added)), previous: serverJson,
+          existed: store.hasSync(serverKey) });
+      }
+      if (merge.addedRules.length > 0) {
+        const added = merge.addedRules.map((rule: ForwardRule): string => rule.toJson());
+        writes.push({ key: ruleKey, value: JSON.stringify(ruleItems.concat(added)), previous: ruleJson,
+          existed: store.hasSync(ruleKey) });
+      }
+      let config: AppConfig | null = null;
+      let materialChanged = false;
+      if (applySettings) {
+        const configKey = PreferencesUtil.KEY_APP_CONFIG;
+        const configJson = store.getSync(configKey, '') as string;
+        config = PreferencesUtil.backupAppConfig(configJson);
+        materialChanged = config.immersiveMaterial !== data.settings.immersiveMaterial;
+        ConfigBackup.applySettings(config, data.settings);
+        writes.push({ key: configKey, value: config.toJson(), previous: configJson, existed: store.hasSync(configKey) });
+      }
+      await PreferencesUtil.commitBackup(store, writes, merge.addedServers);
+      return { merge: merge, appConfig: config, materialChanged: materialChanged };
+    });
+  }
+
+  private static async configBackupStore(context: common.Context): Promise<preferences.Preferences> {
+    const store = await PreferencesUtil.ensureStore(context);
+    if (!store) {
+      throw new Error('Preferences store unavailable');
+    }
+    await PreferencesUtil.migrateIfNeeded(store);
+    return store;
+  }
+
+  private static backupItems(json: string): string[] {
+    if (json.length === 0) {
+      return [];
+    }
+    const items = JSON.parse(json) as Object;
+    if (!Array.isArray(items) || (items as Object[]).some((item: Object): boolean => typeof item !== 'string')) {
+      throw new Error('Invalid saved configuration list');
+    }
+    return items as string[];
+  }
+
+  private static backupAppConfig(json: string): AppConfig {
+    return json.length > 0 ? AppConfig.fromJson(json) : new AppConfig();
+  }
+
+  private static async backupServers(items: string[]): Promise<PushServer[]> {
+    const servers: PushServer[] = [];
+    for (const item of items) {
+      const server = PushServer.fromJson(item);
+      if (server.isBark()) {
+        const key = await AssetKeyStore.loadKey(server.id, true);
+        if (key.length > 0) {
+          server.encryptionKey = key;
+        }
+      }
+      servers.push(server);
+    }
+    return servers;
+  }
+
+  private static async commitBackup(store: preferences.Preferences, writes: BackupWrite[],
+    addedServers: PushServer[]): Promise<void> {
+    const savedKeys: string[] = [];
+    let written = 0;
+    try {
+      for (const server of addedServers) {
+        if (server.isBark() && server.encryptionKey.length > 0) {
+          if (!await AssetKeyStore.saveKey(server.id, server.encryptionKey)) {
+            throw new Error('Failed to save imported Bark key');
+          }
+          savedKeys.push(server.id);
+        }
+      }
+      for (const write of writes) {
+        store.putSync(write.key, write.value);
+        written++;
+      }
+      if (written > 0) {
+        await store.flush();
+      }
+    } catch (e) {
+      if (written > 0) {
+        try {
+          for (let i = written - 1; i >= 0; i--) {
+            const write = writes[i];
+            if (write.existed) {
+              store.putSync(write.key, write.previous);
+            } else {
+              store.deleteSync(write.key);
+            }
+          }
+          await store.flush();
+        } catch (rollbackError) {
+          // 回滚未落盘时保留新密钥，磁盘可能仍引用这些密钥。
+          Logger.error('Config backup import rollback failed');
+          throw new Error('Failed to roll back imported configuration');
+        }
+      }
+      for (const id of savedKeys) {
+        await AssetKeyStore.removeKey(id);
+      }
+      throw e as Error;
+    }
   }
 
   // ==================== Offline queue ====================
