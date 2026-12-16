@@ -2,6 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { AppConfig } from '../models/AppConfig';
 import { CallEventType, ForwardRule, RuleCondition, RuleType } from '../models/ForwardRule';
 import { PushServer } from '../models/PushServer';
+import { BarkMessageParams } from '../models/BarkMessageParams';
 import { ForwardRuleStore } from '../utils/ForwardRuleStore';
 import { ServerStore } from '../utils/ServerStore';
 import { ForwardRuleInput, ForwardRuleMatcher } from '../utils/ForwardRuleMatcher';
@@ -277,7 +278,10 @@ export struct ForwardTab {
           : (rule.ruleType === RuleType.SMS ? '短信' : input.appName);
         tasks.push(BarkSender.send(
           targets[i], rendered.title, rendered.body, sendAppName,
-          rule.ruleType === RuleType.CALL, !rendered.titleCustom, verificationCode
+          rule.ruleType === RuleType.CALL, !rendered.titleCustom, verificationCode,
+          targets[i].isBark()
+            ? BarkMessageParams.fromServer(targets[i], templateContext, rendered.body)
+            : null
         ));
       }
       const results: BarkSendResult[] = await Promise.all(tasks);

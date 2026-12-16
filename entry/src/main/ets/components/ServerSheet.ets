@@ -430,6 +430,107 @@ export struct ServerSheet {
             }
 
             if (this.draft.isBark()) {
+              FormSubHeading({ text: 'Bark 扩展参数' })
+              FormHint({ text: '留空时不发送；文本字段支持 [app]、[title]、[content]、[verification_code] 等模板变量' })
+              FormField({
+                label: '副标题模板', placeholder: '如: [app] · [time]',
+                text: this.draft.barkSubtitle, password: false, editable: !this.locked,
+                onChange: (value: string) => { this.draft.barkSubtitle = value; }
+              })
+              FormField({
+                label: '大图 URL 模板', placeholder: 'https://...',
+                text: this.draft.barkImage, password: false, editable: !this.locked,
+                onChange: (value: string) => { this.draft.barkImage = value; }
+              })
+              FormField({
+                label: '角标数字', placeholder: '如: 1，0 表示清除',
+                text: this.draft.barkBadge, password: false, editable: !this.locked,
+                onChange: (value: string) => { this.draft.barkBadge = value; }
+              })
+              FormField({
+                label: '重要警告音量', placeholder: '0-10，仅 critical 级别生效',
+                text: this.draft.barkVolume, password: false, editable: !this.locked,
+                onChange: (value: string) => { this.draft.barkVolume = value; }
+              })
+              Row() {
+                Text('循环响铃 30 秒').fontSize(13).fontColor($r('app.color.text_tertiary')).layoutWeight(1)
+                Toggle({ type: ToggleType.Switch, isOn: this.draft.barkCall })
+                  .onChange((isOn: boolean) => { this.draft.barkCall = isOn; })
+                  .enabled(!this.locked)
+                  .attributeModifier(new ControlMaterialModifier())
+              }.width('100%').height(44).alignItems(VerticalAlign.Center)
+              FormField({
+                label: '复制内容模板', placeholder: '如: [verification_code]',
+                text: this.draft.barkCopy, password: false, editable: !this.locked,
+                onChange: (value: string) => { this.draft.barkCopy = value; }
+              })
+              Row() {
+                Text('自动复制').fontSize(13).fontColor($r('app.color.text_tertiary')).layoutWeight(1)
+                Toggle({ type: ToggleType.Switch, isOn: this.draft.barkAutoCopy })
+                  .onChange((isOn: boolean) => { this.draft.barkAutoCopy = isOn; })
+                  .enabled(!this.locked)
+                  .attributeModifier(new ControlMaterialModifier())
+              }.width('100%').height(44).alignItems(VerticalAlign.Center)
+              FormField({
+                label: '点击跳转 URL 模板', placeholder: 'https://...',
+                text: this.draft.barkUrl, password: false, editable: !this.locked,
+                onChange: (value: string) => { this.draft.barkUrl = value; }
+              })
+              FormSelectField({
+                label: '点击行为',
+                options: [{ value: '默认' }, { value: 'alert (操作弹窗)' }, { value: 'none (仅打开应用)' }],
+                selected: this.barkActionIndex(),
+                value: this.barkActionText(),
+                editable: !this.locked,
+                onSelect: (index: number) => {
+                  this.draft.barkAction = index === 1 ? 'alert' : index === 2 ? 'none' : '';
+                }
+              })
+              FormSelectField({
+                label: '历史归档',
+                options: [{ value: '跟随客户端' }, { value: '保存' }, { value: '不保存' }],
+                selected: this.barkArchiveIndex(),
+                value: this.barkArchiveText(),
+                editable: !this.locked,
+                onSelect: (index: number) => {
+                  this.draft.barkArchive = index === 1 ? '1' : index === 2 ? '0' : '';
+                }
+              })
+              FormSelectField({
+                label: '前台展示',
+                options: [{ value: '跟随客户端' }, { value: '展示' }, { value: '不展示' }],
+                selected: this.barkForegroundIndex(),
+                value: this.barkForegroundText(),
+                editable: !this.locked,
+                onSelect: (index: number) => {
+                  this.draft.barkForegroundShow = index === 1 ? '1' : index === 2 ? '0' : '';
+                }
+              })
+              FormField({
+                label: '铃声时长 (秒)', placeholder: '1-60，需先填写自定义铃声',
+                text: this.draft.barkSoundDuration, password: false, editable: !this.locked,
+                onChange: (value: string) => { this.draft.barkSoundDuration = value; }
+              })
+              Row() {
+                Text('正文按 Markdown 发送').fontSize(13).fontColor($r('app.color.text_tertiary')).layoutWeight(1)
+                Toggle({ type: ToggleType.Switch, isOn: this.draft.barkMarkdown })
+                  .onChange((isOn: boolean) => { this.draft.barkMarkdown = isOn; })
+                  .enabled(!this.locked)
+                  .attributeModifier(new ControlMaterialModifier())
+              }.width('100%').height(44).alignItems(VerticalAlign.Center)
+              Row() {
+                Text('正文按行拆分为收件箱').fontSize(13).fontColor($r('app.color.text_tertiary')).layoutWeight(1)
+                Toggle({ type: ToggleType.Switch, isOn: this.draft.barkInbox })
+                  .onChange((isOn: boolean) => { this.draft.barkInbox = isOn; })
+                  .enabled(!this.locked)
+                  .attributeModifier(new ControlMaterialModifier())
+              }.width('100%').height(44).alignItems(VerticalAlign.Center)
+              FormField({
+                label: '自定义数据 (data)', placeholder: '可选，支持模板变量',
+                text: this.draft.barkData, password: false, editable: !this.locked,
+                onChange: (value: string) => { this.draft.barkData = value; }
+              })
+
               FormSubHeading({ text: '加密推送' })
               Row() {
                 Text('启用加密').fontSize(13).fontColor($r('app.color.text_tertiary')).layoutWeight(1)
@@ -533,6 +634,48 @@ export struct ServerSheet {
   private expectedKeyLen(): number {
     const algo = ServerDraft.ALGO_OPTIONS[this.draft.encryptionAlgo] ?? 'AES-128';
     return BarkEncrypt.getExpectedKeyLength(algo);
+  }
+
+  private barkActionIndex(): number {
+    if (this.draft.barkAction === 'alert') {
+      return 1;
+    }
+    return this.draft.barkAction === 'none' ? 2 : 0;
+  }
+
+  private barkActionText(): string {
+    if (this.draft.barkAction === 'alert') {
+      return 'alert (操作弹窗)';
+    }
+    return this.draft.barkAction === 'none' ? 'none (仅打开应用)' : '默认';
+  }
+
+  private barkArchiveIndex(): number {
+    if (this.draft.barkArchive === '1') {
+      return 1;
+    }
+    return this.draft.barkArchive === '0' ? 2 : 0;
+  }
+
+  private barkArchiveText(): string {
+    if (this.draft.barkArchive === '1') {
+      return '保存';
+    }
+    return this.draft.barkArchive === '0' ? '不保存' : '跟随客户端';
+  }
+
+  private barkForegroundIndex(): number {
+    if (this.draft.barkForegroundShow === '1') {
+      return 1;
+    }
+    return this.draft.barkForegroundShow === '0' ? 2 : 0;
+  }
+
+  private barkForegroundText(): string {
+    if (this.draft.barkForegroundShow === '1') {
+      return '展示';
+    }
+    return this.draft.barkForegroundShow === '0' ? '不展示' : '跟随客户端';
   }
 
   private keyLenStatus(): string {

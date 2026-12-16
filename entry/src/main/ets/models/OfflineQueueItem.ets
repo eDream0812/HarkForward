@@ -1,3 +1,5 @@
+import { BarkMessageParams } from './BarkMessageParams';
+
 /** 单个目标服务器的渲染结果（规则/服务器/全局模板可能不同） */
 export class OfflineQueuePayload {
   serverId: string = '';
@@ -7,15 +9,21 @@ export class OfflineQueuePayload {
   prefixAppName: boolean = true;
   /** 渲染时提取到的验证码，补发时供 Webhook Params 的 [verification_code] 使用 */
   verificationCode: string = '';
+  /** 已按当前通知渲染的 Bark 扩展参数；旧队列项没有该字段时由发送端按服务器配置回退 */
+  barkParams: BarkMessageParams | null = null;
 
   toObject(): Record<string, Object> {
-    return {
+    const obj: Record<string, Object> = {
       'serverId': this.serverId,
       'title': this.title,
       'body': this.body,
       'prefixAppName': this.prefixAppName,
       'verificationCode': this.verificationCode
     };
+    if (this.barkParams !== null) {
+      obj['barkParams'] = this.barkParams.toObject();
+    }
+    return obj;
   }
 
   static fromObject(obj: Record<string, Object>): OfflineQueuePayload {
@@ -25,6 +33,10 @@ export class OfflineQueuePayload {
     payload.body = (obj['body'] as string) ?? payload.body;
     payload.prefixAppName = (obj['prefixAppName'] as boolean) ?? payload.prefixAppName;
     payload.verificationCode = (obj['verificationCode'] as string) ?? payload.verificationCode;
+    const rawBarkParams = obj['barkParams'] as Record<string, Object> | undefined;
+    if (rawBarkParams !== undefined) {
+      payload.barkParams = BarkMessageParams.fromObject(rawBarkParams);
+    }
     return payload;
   }
 }

@@ -276,7 +276,10 @@ export class OfflineQueueManager {
           const body: string = payload ? payload.body : item.pushBody;
           const prefixAppName: boolean = payload ? payload.prefixAppName : true;
           const verificationCode: string = payload ? payload.verificationCode : '';
-          return BarkSender.send(server, title, body, item.appName, false, prefixAppName, verificationCode);
+          const barkParams = payload ? payload.barkParams : null;
+          return BarkSender.send(
+            server, title, body, item.appName, false, prefixAppName, verificationCode, barkParams
+          );
         });
         const results: BarkSendResult[] = await Promise.all(tasks);
 

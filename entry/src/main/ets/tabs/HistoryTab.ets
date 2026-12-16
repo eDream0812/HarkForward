@@ -3,6 +3,7 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { preferences } from '@kit.ArkData';
 import { NotificationRecord } from '../models/NotificationRecord';
 import { PushServer } from '../models/PushServer';
+import { BarkMessageParams } from '../models/BarkMessageParams';
 import { NotificationHistoryManager } from '../utils/NotificationHistoryManager';
 import { PreferencesUtil } from '../utils/PreferencesUtil';
 import { BarkSender, BarkSendResult } from '../utils/BarkSender';
@@ -224,7 +225,10 @@ export struct HistoryTab {
         );
         tasks.push(
           BarkSender.send(server, rendered.title, rendered.body, record.appName, false,
-            !rendered.titleCustom, verificationCode)
+            !rendered.titleCustom, verificationCode,
+            server.isBark()
+              ? BarkMessageParams.fromServer(server, templateContext, rendered.body)
+              : null)
         );
       }
 

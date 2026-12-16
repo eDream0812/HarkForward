@@ -68,6 +68,36 @@ export class PushServer {
   @Trace ttlEnabled: boolean = false;
   /** 推送保活时长（分钟，字符串输入；发送时 ×60 转秒；非法值不发送） */
   @Trace ttlMinutes: string = '';
+  /** Bark 副标题模板 */
+  @Trace barkSubtitle: string = '';
+  /** Bark 大图 URL 模板 */
+  @Trace barkImage: string = '';
+  /** Bark 角标数字（字符串输入，发送时转整数） */
+  @Trace barkBadge: string = '';
+  /** Bark 重要警告音量（0-10） */
+  @Trace barkVolume: string = '';
+  /** Bark 循环响铃（call=1） */
+  @Trace barkCall: boolean = false;
+  /** Bark 复制内容模板 */
+  @Trace barkCopy: string = '';
+  /** Bark 自动复制（autoCopy=1） */
+  @Trace barkAutoCopy: boolean = false;
+  /** Bark 点击跳转 URL 模板 */
+  @Trace barkUrl: string = '';
+  /** Bark 点击行为：空=默认，alert/none */
+  @Trace barkAction: string = '';
+  /** Bark 历史归档：空=跟随客户端，1=保存，0=不保存 */
+  @Trace barkArchive: string = '';
+  /** Bark 铃声时长（秒，1-60） */
+  @Trace barkSoundDuration: string = '';
+  /** Bark 前台展示：空=跟随客户端，1=展示，0=不展示 */
+  @Trace barkForegroundShow: string = '';
+  /** Bark 正文按 Markdown 发送 */
+  @Trace barkMarkdown: boolean = false;
+  /** Bark 正文按行拆分为收件箱消息 */
+  @Trace barkInbox: boolean = false;
+  /** Bark 自定义数据载荷模板 */
+  @Trace barkData: string = '';
 
   static generateId(): string {
     return `${Date.now()}_${Math.floor(Math.random() * 100000)}`;
@@ -150,7 +180,7 @@ export class PushServer {
   }
 
   toJson(): string {
-    return `{"id":${JSON.stringify(this.id)},"type":${JSON.stringify(this.type)},"name":${JSON.stringify(this.name)},"serverUrl":${JSON.stringify(this.serverUrl)},"deviceKey":${JSON.stringify(this.deviceKey)},"enabled":${this.enabled},"group":${JSON.stringify(this.group)},"level":${JSON.stringify(this.level)},"icon":${JSON.stringify(this.icon)},"sound":${JSON.stringify(this.sound)},"enableEncryption":${this.enableEncryption},"encryptionAlgo":${JSON.stringify(this.encryptionAlgo)},"encryptionMode":${JSON.stringify(this.encryptionMode)},"ntfyAuthType":${JSON.stringify(this.ntfyAuthType)},"ntfyUsername":${JSON.stringify(this.ntfyUsername)},"ntfyPassword":${JSON.stringify(this.ntfyPassword)},"ntfyToken":${JSON.stringify(this.ntfyToken)},"dingtalkSecret":${JSON.stringify(this.dingtalkSecret)},"dingtalkMsgType":${JSON.stringify(this.dingtalkMsgType)},"feishuSecret":${JSON.stringify(this.feishuSecret)},"feishuMsgType":${JSON.stringify(this.feishuMsgType)},"feishuAppId":${JSON.stringify(this.feishuAppId)},"feishuAppSecret":${JSON.stringify(this.feishuAppSecret)},"feishuReceiveId":${JSON.stringify(this.feishuReceiveId)},"feishuReceiveIdType":${JSON.stringify(this.feishuReceiveIdType)},"ggsuperToken":${JSON.stringify(this.ggsuperToken)},"ggsuperSender":${JSON.stringify(this.ggsuperSender)},"ggsuperClickUrl":${JSON.stringify(this.ggsuperClickUrl)},"wecomMsgType":${JSON.stringify(this.wecomMsgType)},"wecomAtAll":${this.wecomAtAll},"wecomAtMobiles":${JSON.stringify(this.wecomAtMobiles)},"wecomCorpId":${JSON.stringify(this.wecomCorpId)},"wecomAgentId":${JSON.stringify(this.wecomAgentId)},"wecomSecret":${JSON.stringify(this.wecomSecret)},"wecomToUser":${JSON.stringify(this.wecomToUser)},"webhookMethod":${JSON.stringify(this.webhookMethod)},"webhookParams":${JSON.stringify(this.webhookParams)},"webhookSecret":${JSON.stringify(this.webhookSecret)},"webhookResponse":${JSON.stringify(this.webhookResponse)},"webhookHeaders":${JSON.stringify(this.webhookHeaders)},"titleTemplate":${JSON.stringify(this.titleTemplate)},"bodyTemplate":${JSON.stringify(this.bodyTemplate)},"ttlEnabled":${this.ttlEnabled},"ttlMinutes":${JSON.stringify(this.ttlMinutes)}}`;
+    return `{"id":${JSON.stringify(this.id)},"type":${JSON.stringify(this.type)},"name":${JSON.stringify(this.name)},"serverUrl":${JSON.stringify(this.serverUrl)},"deviceKey":${JSON.stringify(this.deviceKey)},"enabled":${this.enabled},"group":${JSON.stringify(this.group)},"level":${JSON.stringify(this.level)},"icon":${JSON.stringify(this.icon)},"sound":${JSON.stringify(this.sound)},"enableEncryption":${this.enableEncryption},"encryptionAlgo":${JSON.stringify(this.encryptionAlgo)},"encryptionMode":${JSON.stringify(this.encryptionMode)},"ntfyAuthType":${JSON.stringify(this.ntfyAuthType)},"ntfyUsername":${JSON.stringify(this.ntfyUsername)},"ntfyPassword":${JSON.stringify(this.ntfyPassword)},"ntfyToken":${JSON.stringify(this.ntfyToken)},"dingtalkSecret":${JSON.stringify(this.dingtalkSecret)},"dingtalkMsgType":${JSON.stringify(this.dingtalkMsgType)},"feishuSecret":${JSON.stringify(this.feishuSecret)},"feishuMsgType":${JSON.stringify(this.feishuMsgType)},"feishuAppId":${JSON.stringify(this.feishuAppId)},"feishuAppSecret":${JSON.stringify(this.feishuAppSecret)},"feishuReceiveId":${JSON.stringify(this.feishuReceiveId)},"feishuReceiveIdType":${JSON.stringify(this.feishuReceiveIdType)},"ggsuperToken":${JSON.stringify(this.ggsuperToken)},"ggsuperSender":${JSON.stringify(this.ggsuperSender)},"ggsuperClickUrl":${JSON.stringify(this.ggsuperClickUrl)},"wecomMsgType":${JSON.stringify(this.wecomMsgType)},"wecomAtAll":${this.wecomAtAll},"wecomAtMobiles":${JSON.stringify(this.wecomAtMobiles)},"wecomCorpId":${JSON.stringify(this.wecomCorpId)},"wecomAgentId":${JSON.stringify(this.wecomAgentId)},"wecomSecret":${JSON.stringify(this.wecomSecret)},"wecomToUser":${JSON.stringify(this.wecomToUser)},"webhookMethod":${JSON.stringify(this.webhookMethod)},"webhookParams":${JSON.stringify(this.webhookParams)},"webhookSecret":${JSON.stringify(this.webhookSecret)},"webhookResponse":${JSON.stringify(this.webhookResponse)},"webhookHeaders":${JSON.stringify(this.webhookHeaders)},"titleTemplate":${JSON.stringify(this.titleTemplate)},"bodyTemplate":${JSON.stringify(this.bodyTemplate)},"ttlEnabled":${this.ttlEnabled},"ttlMinutes":${JSON.stringify(this.ttlMinutes)},"barkSubtitle":${JSON.stringify(this.barkSubtitle)},"barkImage":${JSON.stringify(this.barkImage)},"barkBadge":${JSON.stringify(this.barkBadge)},"barkVolume":${JSON.stringify(this.barkVolume)},"barkCall":${this.barkCall},"barkCopy":${JSON.stringify(this.barkCopy)},"barkAutoCopy":${this.barkAutoCopy},"barkUrl":${JSON.stringify(this.barkUrl)},"barkAction":${JSON.stringify(this.barkAction)},"barkArchive":${JSON.stringify(this.barkArchive)},"barkSoundDuration":${JSON.stringify(this.barkSoundDuration)},"barkForegroundShow":${JSON.stringify(this.barkForegroundShow)},"barkMarkdown":${this.barkMarkdown},"barkInbox":${this.barkInbox},"barkData":${JSON.stringify(this.barkData)}}`;
   }
 
   /**
@@ -216,6 +246,21 @@ export class PushServer {
       server.bodyTemplate = obj.bodyTemplate ?? server.bodyTemplate;
       server.ttlEnabled = obj.ttlEnabled ?? server.ttlEnabled;
       server.ttlMinutes = obj.ttlMinutes ?? server.ttlMinutes;
+      server.barkSubtitle = obj.barkSubtitle ?? server.barkSubtitle;
+      server.barkImage = obj.barkImage ?? server.barkImage;
+      server.barkBadge = obj.barkBadge ?? server.barkBadge;
+      server.barkVolume = obj.barkVolume ?? server.barkVolume;
+      server.barkCall = obj.barkCall ?? server.barkCall;
+      server.barkCopy = obj.barkCopy ?? server.barkCopy;
+      server.barkAutoCopy = obj.barkAutoCopy ?? server.barkAutoCopy;
+      server.barkUrl = obj.barkUrl ?? server.barkUrl;
+      server.barkAction = obj.barkAction ?? server.barkAction;
+      server.barkArchive = obj.barkArchive ?? server.barkArchive;
+      server.barkSoundDuration = obj.barkSoundDuration ?? server.barkSoundDuration;
+      server.barkForegroundShow = obj.barkForegroundShow ?? server.barkForegroundShow;
+      server.barkMarkdown = obj.barkMarkdown ?? server.barkMarkdown;
+      server.barkInbox = obj.barkInbox ?? server.barkInbox;
+      server.barkData = obj.barkData ?? server.barkData;
       return server;
     } catch (e) {
       Logger.error('PushServer.fromJson 解析失败，返回空配置', e);

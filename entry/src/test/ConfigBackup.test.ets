@@ -14,6 +14,21 @@ function barkServer(id: string, name: string): PushServer {
   server.deviceKey = 'test-device-key';
   server.encryptionKey = '0123456789abcdef';
   server.enableEncryption = true;
+  server.barkSubtitle = '[app] · [time]';
+  server.barkImage = 'https://example.invalid/[bundle].png';
+  server.barkBadge = '1';
+  server.barkVolume = '5';
+  server.barkCall = true;
+  server.barkCopy = '[verification_code]';
+  server.barkAutoCopy = true;
+  server.barkUrl = 'https://example.invalid/[bundle]';
+  server.barkAction = 'alert';
+  server.barkArchive = '0';
+  server.barkSoundDuration = '10';
+  server.barkForegroundShow = '0';
+  server.barkMarkdown = true;
+  server.barkInbox = true;
+  server.barkData = '{"source":"[app]"}';
   return server;
 }
 

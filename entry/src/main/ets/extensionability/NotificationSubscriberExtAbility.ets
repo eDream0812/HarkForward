@@ -7,6 +7,7 @@ import { BusinessError, runningLock } from '@kit.BasicServicesKit';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { AppConfig } from '../models/AppConfig';
 import { PushServer } from '../models/PushServer';
+import { BarkMessageParams } from '../models/BarkMessageParams';
 import { NotificationRecord } from '../models/NotificationRecord';
 import { OfflineQueueItem, OfflineQueuePayload } from '../models/OfflineQueueItem';
 import { BarkSender, BarkSendResult } from '../utils/BarkSender';
@@ -237,10 +238,14 @@ export default class NotificationSubscriberExtAbility extends NotificationSubscr
         payload.body = rendered.body;
         payload.prefixAppName = !rendered.titleCustom;
         payload.verificationCode = verificationCode;
+        const barkParams: BarkMessageParams | null = server.isBark()
+          ? BarkMessageParams.fromServer(server, templateContext, rendered.body)
+          : null;
+        payload.barkParams = barkParams;
         payloads.push(payload);
         sendTasks.push(
           BarkSender.send(server, rendered.title, rendered.body, extracted.appName, false,
-            !rendered.titleCustom, verificationCode)
+            !rendered.titleCustom, verificationCode, barkParams)
         );
       }
 

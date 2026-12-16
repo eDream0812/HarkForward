@@ -4,6 +4,7 @@ import { common } from '@kit.AbilityKit';
 import { AppConfig } from '../models/AppConfig';
 import { CallEventType, ForwardRule, RuleType } from '../models/ForwardRule';
 import { PushServer } from '../models/PushServer';
+import { BarkMessageParams } from '../models/BarkMessageParams';
 import { BarkSender, BarkSendResult } from './BarkSender';
 import { ForwardRuleInput, ForwardRuleMatchResult, ForwardRuleMatcher, ForwardRuleTarget } from './ForwardRuleMatcher';
 import { MessageTemplate, RenderedMessage, TemplateContext } from './MessageTemplate';
@@ -301,7 +302,11 @@ export class CallForwardUtil {
           body
         );
         sendTasks.push(BarkSender.send(
-          server, rendered.title, rendered.body, '通话', true, !rendered.titleCustom
+          server, rendered.title, rendered.body, '通话', true, !rendered.titleCustom,
+          templateContext.verificationCode,
+          server.isBark()
+            ? BarkMessageParams.fromServer(server, templateContext, rendered.body)
+            : null
         ));
       }
 

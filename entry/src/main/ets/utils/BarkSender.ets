@@ -1,6 +1,7 @@
 import { runningLock } from '@kit.BasicServicesKit';
 import { util } from '@kit.ArkTS';
 import { PushServer } from '../models/PushServer';
+import { BarkMessageParams } from '../models/BarkMessageParams';
 import { Logger } from './Logger';
 import { BarkEncrypt } from './BarkEncrypt';
 import { NetworkGate } from './NetworkGate';
@@ -11,6 +12,7 @@ import { FeishuSender } from './FeishuSender';
 import { GgsuperSender } from './GgsuperSender';
 import { WecomSender } from './WecomSender';
 import { WebhookSender } from './WebhookSender';
+import { TemplateContext } from './MessageTemplate';
 
 import { Diagnostics, DiagnosticsInput } from './Diagnostics';
 import { NetReadiness } from './NetworkGate';
@@ -134,6 +136,68 @@ export class BarkSender {
     return 3;
   }
 
+  private static appendBarkParams(
+    payload: Record<string, Object>,
+    params: BarkMessageParams,
+    server: PushServer
+  ): void {
+    if (params.subtitle.length > 0) {
+      payload['subtitle'] = params.subtitle;
+    }
+    if (params.image.length > 0) {
+      payload['image'] = params.image;
+    }
+    if (params.badge.length > 0) {
+      const badge: number = parseInt(params.badge);
+      if (!Number.isNaN(badge) && badge >= 0) {
+        payload['badge'] = badge;
+      }
+    }
+    if (params.volume.length > 0) {
+      const volume: number = parseInt(params.volume);
+      if (!Number.isNaN(volume) && volume >= 0 && volume <= 10) {
+        payload['volume'] = volume.toString();
+      }
+    }
+    if (params.call === '1') {
+      payload['call'] = '1';
+      payload['level'] = 'critical';
+    }
+    if (params.copy.length > 0) {
+      payload['copy'] = params.copy;
+    }
+    if (params.autoCopy === '1') {
+      payload['autoCopy'] = '1';
+    }
+    if (params.url.length > 0) {
+      payload['url'] = params.url;
+    }
+    if (params.action.length > 0) {
+      payload['action'] = params.action;
+    }
+    if (params.isArchive.length > 0) {
+      payload['isArchive'] = params.isArchive;
+    }
+    if (params.soundDuration.length > 0 && server.sound.length > 0) {
+      const duration: number = parseInt(params.soundDuration);
+      if (!Number.isNaN(duration) && duration >= 1) {
+        payload['soundDuration'] = Math.min(duration, 60);
+      }
+    }
+    if (params.foregroundShow.length > 0) {
+      payload['foregroundShow'] = params.foregroundShow;
+    }
+    if (params.markdown.length > 0) {
+      payload['markdown'] = params.markdown;
+    }
+    if (params.inboxContent.length > 0) {
+      payload['inboxContent'] = params.inboxContent;
+    }
+    if (params.data.length > 0) {
+      payload['data'] = params.data;
+    }
+  }
+
   private static buildNtfyAuthHeader(server: PushServer): Record<string, string> {
     const headers: Record<string, string> = {};
     if (server.ntfyAuthType === 'basic' && server.ntfyUsername.length > 0) {
@@ -176,7 +240,8 @@ export class BarkSender {
     appName?: string,
     callAlarm?: boolean,
     prefixAppName: boolean = true,
-    verificationCode: string = ''
+    verificationCode: string = '',
+    barkParams: BarkMessageParams | null = null
   ): Promise<BarkSendResult> {
     const result: BarkSendResult = {
       success: false,
@@ -225,17 +290,29 @@ export class BarkSender {
     // 必须以 JSON 数字发送（Bark 服务端严格类型，字符串数字会解析失败）；
     // 未开启或分钟数非法（非数字/≤0）则不传，保持服务器默认行为。
     let barkPayload: Record<string, string> | Record<string, Object> = requestBody;
-    if (server.isBark() && server.ttlEnabled) {
-      const ttlVal: number = parseInt(server.ttlMinutes.trim());
-      if (!Number.isNaN(ttlVal) && ttlVal > 0) {
-        const withTtl: Record<string, Object> = {};
-        const rk = Object.keys(requestBody);
-        for (let i = 0; i < rk.length; i++) {
-          withTtl[rk[i]] = requestBody[rk[i]];
-        }
-        withTtl['ttl'] = ttlVal * 60;
-        barkPayload = withTtl;
+    if (server.isBark()) {
+      let effectiveParams: BarkMessageParams = barkParams ?? new BarkMessageParams();
+      if (barkParams === null) {
+        const fallbackContext = new TemplateContext();
+        fallbackContext.appName = appName ?? '';
+        fallbackContext.title = title;
+        fallbackContext.body = body;
+        fallbackContext.verificationCode = verificationCode;
+        effectiveParams = BarkMessageParams.fromServer(server, fallbackContext, body);
       }
+      const withBark: Record<string, Object> = {};
+      const rk = Object.keys(requestBody);
+      for (let i = 0; i < rk.length; i++) {
+        withBark[rk[i]] = requestBody[rk[i]];
+      }
+      BarkSender.appendBarkParams(withBark, effectiveParams, server);
+      if (server.ttlEnabled) {
+        const ttlVal: number = parseInt(server.ttlMinutes.trim());
+        if (!Number.isNaN(ttlVal) && ttlVal > 0) {
+          withBark['ttl'] = ttlVal * 60;
+        }
+      }
+      barkPayload = withBark;
     }
 
     let lock: runningLock.RunningLock | null = null;
@@ -533,11 +610,19 @@ export class BarkSender {
     } else {
       body = '这是一条来自 HarmonyOS 的测试推送，如果您收到了说明配置正确。';
     }
+    const context = new TemplateContext();
+    context.appName = 'HarkForward';
+    context.title = '推送测试';
+    context.body = body;
     return BarkSender.send(
       server,
       '推送测试',
       body,
-      'HarkForward'
+      'HarkForward',
+      false,
+      true,
+      '',
+      server.isBark() ? BarkMessageParams.fromServer(server, context, body) : null
     );
   }
 }
