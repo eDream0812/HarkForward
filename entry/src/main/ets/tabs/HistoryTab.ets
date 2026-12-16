@@ -2,6 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { preferences } from '@kit.ArkData';
 import { NotificationRecord } from '../models/NotificationRecord';
+import { RuleType } from '../models/ForwardRule';
 import { PushServer } from '../models/PushServer';
 import { BarkMessageParams } from '../models/BarkMessageParams';
 import { NotificationHistoryManager } from '../utils/NotificationHistoryManager';
@@ -12,7 +13,13 @@ import { VerificationCodeUtil } from '../utils/VerificationCodeUtil';
 import { Logger } from '../utils/Logger';
 import { LayoutUtil } from '../utils/LayoutUtil';
 import { UiUtils, MaterialConfig } from '../utils/UiUtils';
-import { FILTER_INDEX_ALL, FILTER_INDEX_SUCCESS, FILTER_INDEX_FAILED, FILTER_INDEX_FILTERED } from '../utils/Labels';
+import {
+  FILTER_INDEX_ALL,
+  FILTER_INDEX_SUCCESS,
+  FILTER_INDEX_FAILED,
+  FILTER_INDEX_FILTERED,
+  ruleTypeLabel
+} from '../utils/Labels';
 import { RecordStatus } from '../utils/Constants';
 
 @ComponentV2
@@ -210,6 +217,7 @@ export struct HistoryTab {
         templateContext.title = record.title;
         templateContext.body = record.body;
         templateContext.additionalText = record.additionalText;
+        templateContext.sender = record.ruleType === RuleType.SMS ? record.title : '';
         templateContext.receiveTime = record.receiveTime;
         templateContext.verificationCode = verificationCode;
         const rendered: RenderedMessage = MessageTemplate.resolve(
@@ -224,7 +232,8 @@ export struct HistoryTab {
           defaultBody
         );
         tasks.push(
-          BarkSender.send(server, rendered.title, rendered.body, record.appName, false,
+          BarkSender.send(server, rendered.title, rendered.body, record.appName,
+            record.ruleType === RuleType.CALL,
             !rendered.titleCustom, verificationCode,
             server.isBark()
               ? BarkMessageParams.fromServer(server, templateContext, rendered.body)
@@ -409,6 +418,14 @@ export struct HistoryTab {
             .fontWeight(FontWeight.Medium)
             .margin({ left: 6 })
         }
+        Text(ruleTypeLabel(record.ruleType))
+          .fontSize(10)
+          .fontColor($r('app.color.primary'))
+          .fontWeight(FontWeight.Medium)
+          .padding({ left: 6, right: 6, top: 1, bottom: 1 })
+          .backgroundColor($r('app.color.primary_tint'))
+          .borderRadius(6)
+          .margin({ left: 6 })
         Blank()
         Text(record.appName || record.bundleName || '未知应用')
           .fontSize(12)
@@ -472,6 +489,7 @@ export struct HistoryTab {
         Scroll() {
           Column() {
             this.DetailRow('状态', UiUtils.statusText(this.selectedRecord.status), UiUtils.statusColor(this.selectedRecord.status))
+            this.DetailRow('类型', ruleTypeLabel(this.selectedRecord.ruleType), $r('app.color.primary'))
             this.DetailRow('来源应用', this.selectedRecord.appName || '未知', $r('app.color.text_primary'))
             this.BundleNameRow(this.selectedRecord.bundleName)
             this.DetailRow('通知标题', this.selectedRecord.title || '-', $r('app.color.text_primary'))

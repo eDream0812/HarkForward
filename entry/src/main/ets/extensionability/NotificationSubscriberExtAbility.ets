@@ -158,6 +158,10 @@ export default class NotificationSubscriberExtAbility extends NotificationSubscr
       const ruleType: string = extracted.bundleName === NotificationSubscriberExtAbility.SMS_BUNDLE
         ? RuleType.SMS
         : RuleType.APP;
+      record.ruleType = ruleType;
+      if (ruleType === RuleType.SMS && record.appName.length === 0) {
+        record.appName = '短信';
+      }
       const originalTitle: string = extracted.title;
       const ruleInput = new ForwardRuleInput();
       ruleInput.bundleName = extracted.bundleName;

@@ -5,13 +5,16 @@ import { AppConfig } from '../models/AppConfig';
 import { CallEventType, ForwardRule, RuleType } from '../models/ForwardRule';
 import { PushServer } from '../models/PushServer';
 import { BarkMessageParams } from '../models/BarkMessageParams';
+import { NotificationRecord } from '../models/NotificationRecord';
 import { BarkSender, BarkSendResult } from './BarkSender';
 import { ForwardRuleInput, ForwardRuleMatchResult, ForwardRuleMatcher, ForwardRuleTarget } from './ForwardRuleMatcher';
 import { MessageTemplate, RenderedMessage, TemplateContext } from './MessageTemplate';
 import { PreferencesUtil } from './PreferencesUtil';
 import { KeepAliveWorkUtil } from './KeepAliveWorkUtil';
+import { NotificationHistoryManager } from './NotificationHistoryManager';
 import { Logger } from './Logger';
 import { callEventLabel } from './Labels';
+import { RecordStatus } from './Constants';
 
 class CallSessionState {
   ringing: boolean = false;
@@ -257,6 +260,17 @@ export class CallForwardUtil {
         return;
       }
 
+      const appConfig: AppConfig = await PreferencesUtil.getAppConfig(context);
+      const record = new NotificationRecord();
+      record.ruleType = RuleType.CALL;
+      record.appName = '通话';
+      record.title = title;
+      record.body = body;
+      record.receiveTime = Date.now();
+      if (appConfig.saveHistory) {
+        await NotificationHistoryManager.load(context);
+      }
+
       const rules: ForwardRule[] = await PreferencesUtil.getForwardRules(context);
       const input = new ForwardRuleInput();
       input.appName = '通话';
@@ -267,11 +281,21 @@ export class CallForwardUtil {
       const matchResult: ForwardRuleMatchResult =
         ForwardRuleMatcher.match(rules, input, enabledServers, RuleType.CALL);
       if (!matchResult.matched) {
+        record.status = RecordStatus.FILTERED;
+        record.isFiltered = true;
+        record.filterReason = matchResult.reason;
+        if (appConfig.saveHistory) {
+          await NotificationHistoryManager.addRecord(record, appConfig.maxHistoryCount, context);
+        }
         Logger.info(`Call not forwarded: ${matchResult.reason}, type=${eventType}`);
         return;
       }
 
-      const appConfig: AppConfig = await PreferencesUtil.getAppConfig(context);
+      record.status = RecordStatus.PENDING;
+      if (appConfig.saveHistory) {
+        await NotificationHistoryManager.addRecord(record, appConfig.maxHistoryCount, context);
+      }
+
       const sendTasks: Promise<BarkSendResult>[] = [];
       const targetServers: PushServer[] = [];
       for (let i = 0; i < enabledServers.length; i++) {
@@ -311,11 +335,38 @@ export class CallForwardUtil {
       }
 
       const sendResults: BarkSendResult[] = await Promise.all(sendTasks);
+      let successCount: number = 0;
+      let lastError: string = '';
+      let firstResponse: string = '';
       for (let i = 0; i < sendResults.length; i++) {
         if (sendResults[i].success) {
+          successCount++;
+          if (firstResponse.length === 0) {
+            firstResponse = sendResults[i].responseBody;
+          }
           Logger.info(`Call event ${eventType} pushed to ${targetServers[i].name}`);
         } else {
+          lastError = sendResults[i].message;
           Logger.warn(`Call event ${eventType} failed for ${targetServers[i].name}: ${sendResults[i].message}`);
+        }
+      }
+      if (appConfig.saveHistory) {
+        if (successCount > 0) {
+          await NotificationHistoryManager.updateRecord(
+            record.id,
+            RecordStatus.SUCCESS,
+            `已转发到 ${successCount} 个服务器`,
+            firstResponse,
+            context
+          );
+        } else {
+          await NotificationHistoryManager.updateRecord(
+            record.id,
+            RecordStatus.FAILED,
+            lastError || '通话提醒发送失败',
+            '',
+            context
+          );
         }
       }
     } catch (e) {

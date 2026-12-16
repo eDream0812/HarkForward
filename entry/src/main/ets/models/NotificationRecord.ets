@@ -1,4 +1,5 @@
 import { RecordStatus } from '../utils/Constants';
+import { RuleType } from './ForwardRule';
 
 /**
  * 通知转发记录模型
@@ -18,6 +19,9 @@ export class NotificationRecord {
 
   /** 来源应用显示名称 */
   appName: string = '';
+
+  /** 来源类型：应用通知 / 短信 / 通话，取值见 RuleType */
+  ruleType: string = RuleType.APP;
 
   /** 通知标题 */
   title: string = '';
@@ -91,6 +95,7 @@ export class NotificationRecord {
     obj['id'] = this.id;
     obj['bundleName'] = this.bundleName;
     obj['appName'] = this.appName;
+    obj['ruleType'] = this.ruleType;
     obj['title'] = this.title;
     obj['body'] = this.body;
     obj['additionalText'] = this.additionalText;
@@ -113,6 +118,8 @@ export class NotificationRecord {
     record.id = (obj['id'] as string) ?? record.id;
     record.bundleName = (obj['bundleName'] as string) ?? record.bundleName;
     record.appName = (obj['appName'] as string) ?? record.appName;
+    // 旧版本没有来源类型字段，按应用通知兼容读取
+    record.ruleType = (obj['ruleType'] as string) ?? record.ruleType;
     record.title = (obj['title'] as string) ?? record.title;
     record.body = (obj['body'] as string) ?? record.body;
     record.additionalText = (obj['additionalText'] as string) ?? record.additionalText;
