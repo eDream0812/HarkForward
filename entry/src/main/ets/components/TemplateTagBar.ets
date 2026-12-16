@@ -77,6 +77,7 @@ function tagsForType(templateType: string): TemplateTagDef[] {
 export struct TemplateTagBar {
   @Param templateType: string = 'all';
   @Param editable: boolean = true;
+  @Param hint: string = '点击标签插入到光标处';
   @Event onInsert: (tag: string) => void = () => {};
   @Local tags: TemplateTagDef[] = [];
 
@@ -91,7 +92,7 @@ export struct TemplateTagBar {
 
   build(): void {
     Column() {
-      Text('点击标签插入到光标处')
+      Text(this.hint)
         .fontSize(12).fontColor($r('app.color.text_tertiary')).width('100%').margin({ bottom: 8 })
       Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
         ForEach(this.tags, (tag: TemplateTagDef) => {

@@ -32,6 +32,16 @@ class TemplateToken {
   }
 }
 
+export class TemplateTagInsertion {
+  readonly fieldKey: string;
+  readonly tag: string;
+
+  constructor(fieldKey: string, tag: string) {
+    this.fieldKey = fieldKey;
+    this.tag = tag;
+  }
+}
+
 function templateTagLabel(tag: string): string {
   if (tag === '[app]') return '应用名';
   if (tag === '[bundle]') return '包名';
@@ -69,8 +79,12 @@ export struct TemplateEditor {
   @Param fieldLabel: string = '';
   @Param labelMarginTop: Length = 14;
   @Param placeholder: string = '点击下方标签插入变量';
+  @Param compactBody: boolean = false;
+  @Param sharedTagBar: boolean = false;
+  @Param tagInsertion: TemplateTagInsertion | null = null;
   @Event onTitleChange: (value: string) => void = () => {};
   @Event onBodyChange: (value: string) => void = () => {};
+  @Event onActivate: () => void = () => {};
   @Local activeField: string = 'body';
   @Local titleTags: string[] = [];
   @Local bodyTags: string[] = [];
@@ -177,16 +191,14 @@ export struct TemplateEditor {
       controller.deleteSpans();
       for (let i = 0; i < parsed.parts.length; i++) {
         const part: string = parsed.parts[i];
-        if (part.startsWith('[') && part.endsWith(']') && part.length > 2) {
-          if (tagCount < SLOTS_PER_FIELD) {
-            const slot: number = baseSlot + tagCount;
-            slots[slot] = part;
-            this.slotTags = [...slots];
-            controller.addBuilderSpan(this.chipBuilderAt(slot));
-            tags.push(part);
-            tagCount++;
-            length += 1;
-          }
+        if (tagCount < SLOTS_PER_FIELD && parsed.tags.indexOf(part) >= 0) {
+          const slot: number = baseSlot + tagCount;
+          slots[slot] = part;
+          this.slotTags = [...slots];
+          controller.addBuilderSpan(this.chipBuilderAt(slot));
+          tags.push(part);
+          tagCount++;
+          length += 1;
         } else if (part.length > 0) {
           controller.addTextSpan(part, { style: { fontSize: 14, fontColor: $r('app.color.text_primary'), lineHeight: 24 } });
           length += part.length;
@@ -224,6 +236,14 @@ export struct TemplateEditor {
   onBodyPropChange(): void {
     if (this.bodyReady && this.body !== this.lastEmittedBody) {
       this.rebuildBody();
+    }
+  }
+
+  @Monitor('tagInsertion')
+  onTagInsertion(): void {
+    const insertion = this.tagInsertion;
+    if (this.sharedTagBar && this.bodyReady && insertion !== null && insertion.fieldKey === this.fieldKey) {
+      this.insertTag(insertion.tag);
     }
   }
 
@@ -401,10 +421,12 @@ export struct TemplateEditor {
   private tokensFrom(raw: string): TemplateToken[] {
     const parsed: TemplateParseResult = this.parse(raw);
     const tokens: TemplateToken[] = [];
+    let tagCount: number = 0;
     for (let i = 0; i < parsed.parts.length; i++) {
       const part: string = parsed.parts[i];
-      if (part.startsWith('[') && part.endsWith(']') && part.length > 2) {
+      if (tagCount < SLOTS_PER_FIELD && parsed.tags.indexOf(part) >= 0) {
         tokens.push(new TemplateToken(tokens.length, true, part, tokens.length, 0));
+        tagCount++;
       } else if (part.length > 0) {
         tokens.push(new TemplateToken(tokens.length, false, part, tokens.length, 0));
       }
@@ -697,6 +719,9 @@ export struct TemplateEditor {
     const isTitle: boolean = this.activeField === 'title';
     const controller: RichEditorController = isTitle ? this.titleController : this.bodyController;
     const tags: string[] = isTitle ? this.titleTags : this.bodyTags;
+    if (tags.length >= SLOTS_PER_FIELD) {
+      return;
+    }
     let caret: number = -1;
     try {
       caret = controller.getCaretOffset();
@@ -766,6 +791,13 @@ export struct TemplateEditor {
     }
   }
 
+  private editorPadding(isTitle: boolean): Padding {
+    // RichEditor 从顶部排版。紧凑样式给首行留出与普通表单输入框一致的内边距。
+    const compact: boolean = isTitle || this.compactBody;
+    const horizontal: number = !isTitle && this.compactBody ? 14 : 10;
+    return { left: horizontal, right: horizontal, top: compact ? 13 : 8, bottom: compact ? 3 : 8 };
+  }
+
   build(): void {
     Column() {
       if (!this.singleField || this.fieldLabel.length > 0) {
@@ -776,21 +808,25 @@ export struct TemplateEditor {
         RichEditor({ controller: this.bodyController })
           .id(this.bodyId())
           .width('100%')
-          .constraintSize({ minHeight: 90 })
+          .constraintSize({ minHeight: this.compactBody ? 44 : 90 })
           .backgroundColor($r('app.color.surface_variant'))
           .borderRadius(10)
-          .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+          .padding(this.editorPadding(false))
           .placeholder(this.placeholder, { fontColor: $r('app.color.text_tertiary') })
           .opacity(this.overlayVisible && !this.overlayFieldIsTitle ? 0 : 1)
           .enabled(this.editable)
           .onTouch((event: TouchEvent) => {
             if (event.type === TouchType.Down) {
               this.activeField = 'body';
+              this.onActivate();
             } else if (this.overlayVisible && (event.type === TouchType.Up || event.type === TouchType.Cancel)) {
               this.endTagDrag();
             }
           })
-          .onFocus(() => { this.activeField = 'body'; })
+          .onFocus(() => {
+            this.activeField = 'body';
+            this.onActivate();
+          })
           .onAreaChange((oldValue: Area, newValue: Area) => {
             this.bodyOriginX = newValue.globalPosition.x as number;
             this.bodyOriginY = newValue.globalPosition.y as number;
@@ -805,7 +841,7 @@ export struct TemplateEditor {
         }
       }
       .width('100%')
-      .constraintSize({ minHeight: 90 })
+      .constraintSize({ minHeight: this.compactBody ? 44 : 90 })
 
       if (!this.singleField) {
         Text('标题模板（可选）')
@@ -817,7 +853,7 @@ export struct TemplateEditor {
             .height(44)
             .backgroundColor($r('app.color.surface_variant'))
             .borderRadius(10)
-            .padding({ left: 10, right: 10, top: 11, bottom: 1 })
+            .padding(this.editorPadding(true))
             .placeholder(this.placeholder, { fontColor: $r('app.color.text_tertiary') })
             .maxLines(1)
             .opacity(this.overlayVisible && this.overlayFieldIsTitle ? 0 : 1)
@@ -847,12 +883,14 @@ export struct TemplateEditor {
         .height(44)
       }
 
-      TemplateTagBar({
-        templateType: this.templateType,
-        editable: this.editable,
-        onInsert: (tag: string) => { this.insertTag(tag); }
-      })
-        .margin({ top: 12 })
+      if (!this.sharedTagBar) {
+        TemplateTagBar({
+          templateType: this.templateType,
+          editable: this.editable,
+          onInsert: (tag: string) => { this.insertTag(tag); }
+        })
+          .margin({ top: 12 })
+      }
     }
     .width('100%')
   }
@@ -898,11 +936,10 @@ export struct TemplateEditor {
       .width('100%')
     }
     .width('100%')
-    .constraintSize({ minHeight: isTitle ? 44 : 90, maxHeight: isTitle ? 44 : undefined })
+    .constraintSize({ minHeight: isTitle || this.compactBody ? 44 : 90, maxHeight: isTitle ? 44 : undefined })
     .backgroundColor($r('app.color.surface_variant'))
     .borderRadius(10)
-    .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-    .justifyContent(isTitle ? FlexAlign.Center : FlexAlign.Start)
+    .padding(this.editorPadding(isTitle))
     .clip(true)
     .hitTestBehavior(HitTestMode.None)
     .zIndex(100)

@@ -12,7 +12,8 @@ import {
 import { MaterialConfig } from '../utils/UiUtils';
 import { ControlMaterialModifier, MenuMaterialModifier } from './MaterialModifier';
 import { FormField, FormSelectField, FormStaticField, FormHint, FormSubHeading } from './FormFields';
-import { TemplateEditor } from './TemplateEditor';
+import { TemplateEditor, TemplateTagInsertion } from './TemplateEditor';
+import { TemplateTagBar } from './TemplateTagBar';
 
 @ComponentV2
 export struct ServerSheet {
@@ -23,11 +24,15 @@ export struct ServerSheet {
   @Event onSave: (server: PushServer) => void = () => {};
   @Event onClose: () => void = () => {};
   @Local draft: ServerDraft = new ServerDraft();
+  @Local activeBarkTemplate: string = '';
+  @Local barkTagInsertion: TemplateTagInsertion | null = null;
 
   @Monitor('show')
   onShowChange(): void {
     if (this.show) {
       this.draft = this.editingServer ? ServerDraft.fromServer(this.editingServer) : new ServerDraft();
+      this.activeBarkTemplate = '';
+      this.barkTagInsertion = null;
     }
   }
 
@@ -59,7 +64,12 @@ export struct ServerSheet {
               .selected(serverTypeIndexOf(this.draft.type))
               .value(serverTypeDisplayName(this.draft.type))
               .onSelect((index: number) => {
-                this.draft.type = SERVER_TYPES[index] ?? 'bark';
+                const type: string = SERVER_TYPES[index] ?? 'bark';
+                if (this.draft.type !== type) {
+                  this.activeBarkTemplate = '';
+                  this.barkTagInsertion = null;
+                  this.draft.type = type;
+                }
                 // ggsuper 无需填地址，切到该类型时直接锁定官方服务地址
                 if (this.draft.isGgsuper()) {
                   this.draft.serverUrl = GGSUPER_OFFICIAL_URL;
@@ -431,12 +441,8 @@ export struct ServerSheet {
 
             if (this.draft.isBark()) {
               FormSubHeading({ text: 'Bark 扩展参数' })
-              FormHint({ text: '留空时不发送；文本字段支持 [app]、[title]、[content]、[verification_code] 等模板变量' })
-              FormField({
-                label: '副标题模板', placeholder: '如: [app] · [time]',
-                text: this.draft.barkSubtitle, password: false, editable: !this.locked,
-                onChange: (value: string) => { this.draft.barkSubtitle = value; }
-              })
+              FormHint({ text: '留空时不发送' })
+              this.BarkTemplateFields()
               FormField({
                 label: '大图 URL 模板', placeholder: 'https://...',
                 text: this.draft.barkImage, password: false, editable: !this.locked,
@@ -459,11 +465,6 @@ export struct ServerSheet {
                   .enabled(!this.locked)
                   .attributeModifier(new ControlMaterialModifier())
               }.width('100%').height(44).alignItems(VerticalAlign.Center)
-              FormField({
-                label: '复制内容模板', placeholder: '如: [verification_code]',
-                text: this.draft.barkCopy, password: false, editable: !this.locked,
-                onChange: (value: string) => { this.draft.barkCopy = value; }
-              })
               Row() {
                 Text('自动复制').fontSize(13).fontColor($r('app.color.text_tertiary')).layoutWeight(1)
                 Toggle({ type: ToggleType.Switch, isOn: this.draft.barkAutoCopy })
@@ -525,12 +526,6 @@ export struct ServerSheet {
                   .enabled(!this.locked)
                   .attributeModifier(new ControlMaterialModifier())
               }.width('100%').height(44).alignItems(VerticalAlign.Center)
-              FormField({
-                label: '自定义数据 (data)', placeholder: '可选，支持模板变量',
-                text: this.draft.barkData, password: false, editable: !this.locked,
-                onChange: (value: string) => { this.draft.barkData = value; }
-              })
-
               FormSubHeading({ text: '加密推送' })
               Row() {
                 Text('启用加密').fontSize(13).fontColor($r('app.color.text_tertiary')).layoutWeight(1)
@@ -623,6 +618,60 @@ export struct ServerSheet {
     }
     .width('100%')
     .height('100%')
+  }
+
+  @Builder
+  BarkTemplateFields(): void {
+    TemplateTagBar({
+      hint: '先选中下方的模板输入框，再点标签插入变量',
+      editable: !this.locked && this.activeBarkTemplate.length > 0,
+      onInsert: (tag: string) => {
+        this.barkTagInsertion = new TemplateTagInsertion(this.activeBarkTemplate, tag);
+      }
+    })
+      .margin({ top: 12 })
+    TemplateEditor({
+      body: this.draft.barkSubtitle,
+      fieldKey: 'bark_subtitle',
+      singleField: true,
+      fieldLabel: '副标题模板',
+      placeholder: '如：[app] · [time]',
+      labelMarginTop: 16,
+      compactBody: true,
+      editable: !this.locked,
+      sharedTagBar: true,
+      tagInsertion: this.barkTagInsertion,
+      onActivate: () => { this.activeBarkTemplate = 'bark_subtitle'; },
+      onBodyChange: (value: string) => { this.draft.barkSubtitle = value; }
+    })
+    TemplateEditor({
+      body: this.draft.barkCopy,
+      fieldKey: 'bark_copy',
+      singleField: true,
+      fieldLabel: '复制内容模板',
+      placeholder: '如：[verification_code]',
+      labelMarginTop: 16,
+      compactBody: true,
+      editable: !this.locked,
+      sharedTagBar: true,
+      tagInsertion: this.barkTagInsertion,
+      onActivate: () => { this.activeBarkTemplate = 'bark_copy'; },
+      onBodyChange: (value: string) => { this.draft.barkCopy = value; }
+    })
+    TemplateEditor({
+      body: this.draft.barkData,
+      fieldKey: 'bark_data',
+      singleField: true,
+      fieldLabel: '自定义数据 (data)',
+      placeholder: '可输入文本或插入变量',
+      labelMarginTop: 16,
+      compactBody: true,
+      editable: !this.locked,
+      sharedTagBar: true,
+      tagInsertion: this.barkTagInsertion,
+      onActivate: () => { this.activeBarkTemplate = 'bark_data'; },
+      onBodyChange: (value: string) => { this.draft.barkData = value; }
+    })
   }
 
   private saveServerFromSheet(): void {
