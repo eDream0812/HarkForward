@@ -2,6 +2,7 @@ import { describe, expect, it } from '@ohos/hypium';
 import { BarkMessageParams } from '../main/ets/models/BarkMessageParams';
 import { PushServer } from '../main/ets/models/PushServer';
 import { TemplateContext } from '../main/ets/utils/MessageTemplate';
+import { VerificationCodeUtil } from '../main/ets/utils/VerificationCodeUtil';
 
 export default function barkMessageParamsTest(): void {
   describe('barkMessageParams', () => {
@@ -28,7 +29,7 @@ export default function barkMessageParamsTest(): void {
       context.bundleName = 'com.tencent.wechat';
       context.title = '验证码';
       context.body = '验证码 123456';
-      context.verificationCode = '123456';
+      context.verificationCode = VerificationCodeUtil.extract(context.body);
       context.receiveTime = 1760000000000;
 
       const params = BarkMessageParams.fromServer(server, context, '第一行\n第二行');
@@ -47,6 +48,22 @@ export default function barkMessageParamsTest(): void {
 
       const restored = BarkMessageParams.fromObject(params.toObject());
       expect(JSON.stringify(restored.toObject())).assertEqual(JSON.stringify(params.toObject()));
+    });
+
+    it('omitsAutoCopyWhenTheRenderedCopyIsEmpty', 0, () => {
+      const server = new PushServer();
+      server.barkCopy = '[verification_code]';
+      server.barkAutoCopy = true;
+
+      const params = BarkMessageParams.fromServer(server, new TemplateContext(), '普通通知');
+      expect(params.copy).assertEqual('');
+      expect(params.autoCopy).assertEqual('');
+    });
+
+    it('clearsLegacyAutoCopyWhenTheQueuedCopyIsBlank', 0, () => {
+      const restored = BarkMessageParams.fromObject({ 'copy': ' ', 'autoCopy': '1' });
+      expect(restored.copy).assertEqual('');
+      expect(restored.autoCopy).assertEqual('');
     });
   });
 }

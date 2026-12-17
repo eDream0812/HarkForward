@@ -32,7 +32,7 @@ export class BarkMessageParams {
     params.volume = server.barkVolume.trim();
     params.call = server.barkCall ? '1' : '';
     params.copy = MessageTemplate.render(server.barkCopy.trim(), context).trim();
-    params.autoCopy = server.barkAutoCopy ? '1' : '';
+    params.autoCopy = server.barkAutoCopy && params.copy.length > 0 ? '1' : '';
     params.url = MessageTemplate.render(server.barkUrl.trim(), context).trim();
     params.action = server.barkAction.trim();
     params.isArchive = server.barkArchive.trim();
@@ -73,8 +73,9 @@ export class BarkMessageParams {
     params.badge = (obj['badge'] as string) ?? params.badge;
     params.volume = (obj['volume'] as string) ?? params.volume;
     params.call = (obj['call'] as string) ?? params.call;
-    params.copy = (obj['copy'] as string) ?? params.copy;
-    params.autoCopy = (obj['autoCopy'] as string) ?? params.autoCopy;
+    params.copy = ((obj['copy'] as string) ?? params.copy).trim();
+    // 旧版离线队列可能保存了没有复制内容的自动复制标记。
+    params.autoCopy = params.copy.length > 0 ? ((obj['autoCopy'] as string) ?? params.autoCopy) : '';
     params.url = (obj['url'] as string) ?? params.url;
     params.action = (obj['action'] as string) ?? params.action;
     params.isArchive = (obj['isArchive'] as string) ?? params.isArchive;
