@@ -77,10 +77,25 @@ export class ServerDraft {
   @Trace webhookSecret: string = '';
   @Trace webhookResponse: string = '';
   @Trace webhookHeaderList: WebhookHeaderItem[] = [];
-  @Trace keywordFilterEnabled: boolean = false;
-  @Trace keywordFilter: string = '';
+  @Trace titleTemplate: string = '';
+  @Trace bodyTemplate: string = '';
   @Trace ttlEnabled: boolean = false;
   @Trace ttlMinutes: string = '';
+  @Trace barkSubtitle: string = '';
+  @Trace barkImage: string = '';
+  @Trace barkBadge: string = '';
+  @Trace barkVolume: string = '';
+  @Trace barkCall: boolean = false;
+  @Trace barkCopy: string = '';
+  @Trace barkAutoCopy: boolean = false;
+  @Trace barkUrl: string = '';
+  @Trace barkAction: string = '';
+  @Trace barkArchive: string = '';
+  @Trace barkSoundDuration: string = '';
+  @Trace barkForegroundShow: string = '';
+  @Trace barkMarkdown: boolean = false;
+  @Trace barkInbox: boolean = false;
+  @Trace barkData: string = '';
 
   /** 类型判定谓词——与 PushServer 的同名方法语义一致，均委托给 ServerTypes */
   isBark(): boolean { return isBarkType(this.type); }
@@ -162,10 +177,25 @@ export class ServerDraft {
       }
     }
     draft.webhookHeaderList = headerList;
-    draft.keywordFilterEnabled = server.keywordFilterEnabled;
-    draft.keywordFilter = server.keywordFilter;
+    draft.titleTemplate = server.titleTemplate;
+    draft.bodyTemplate = server.bodyTemplate;
     draft.ttlEnabled = server.ttlEnabled;
     draft.ttlMinutes = server.ttlMinutes;
+    draft.barkSubtitle = server.barkSubtitle;
+    draft.barkImage = server.barkImage;
+    draft.barkBadge = server.barkBadge;
+    draft.barkVolume = server.barkVolume;
+    draft.barkCall = server.barkCall;
+    draft.barkCopy = server.barkCopy;
+    draft.barkAutoCopy = server.barkAutoCopy;
+    draft.barkUrl = server.barkUrl;
+    draft.barkAction = server.barkAction;
+    draft.barkArchive = server.barkArchive;
+    draft.barkSoundDuration = server.barkSoundDuration;
+    draft.barkForegroundShow = server.barkForegroundShow;
+    draft.barkMarkdown = server.barkMarkdown;
+    draft.barkInbox = server.barkInbox;
+    draft.barkData = server.barkData;
     return draft;
   }
 
@@ -222,10 +252,25 @@ export class ServerDraft {
       headers[key] = this.webhookHeaderList[i].value.trim();
     }
     server.webhookHeaders = Object.keys(headers).length > 0 ? JSON.stringify(headers) : '';
-    server.keywordFilterEnabled = this.keywordFilterEnabled;
-    server.keywordFilter = this.keywordFilter.trim();
+    server.titleTemplate = this.titleTemplate.trim();
+    server.bodyTemplate = this.bodyTemplate.trim();
     server.ttlEnabled = this.ttlEnabled;
     server.ttlMinutes = this.ttlMinutes.trim();
+    server.barkSubtitle = this.barkSubtitle.trim();
+    server.barkImage = this.barkImage.trim();
+    server.barkBadge = this.barkBadge.trim();
+    server.barkVolume = this.barkVolume.trim();
+    server.barkCall = this.barkCall;
+    server.barkCopy = this.barkCopy.trim();
+    server.barkAutoCopy = this.barkAutoCopy;
+    server.barkUrl = this.barkUrl.trim();
+    server.barkAction = this.barkAction.trim();
+    server.barkArchive = this.barkArchive.trim();
+    server.barkSoundDuration = this.barkSoundDuration.trim();
+    server.barkForegroundShow = this.barkForegroundShow.trim();
+    server.barkMarkdown = this.barkMarkdown;
+    server.barkInbox = this.barkInbox;
+    server.barkData = this.barkData.trim();
     return server;
   }
 }

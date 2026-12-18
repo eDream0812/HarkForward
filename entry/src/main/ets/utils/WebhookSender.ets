@@ -27,7 +27,8 @@ export class WebhookSender {
     server: PushServer,
     title: string,
     body: string,
-    appName?: string
+    appName?: string,
+    verificationCode: string = ''
   ): Promise<BarkSendResult> {
     const result: BarkSendResult = {
       success: false,
@@ -89,7 +90,7 @@ export class WebhookSender {
       } else {
         // 模式2：模板标签替换为 URL 编码值后拼接（模板自身的换行也压成 %0A）
         let replaced: string = WebhookSender.replaceTags(
-          webParams, from, content, title, timestamp, sign, receiveTime,
+          webParams, from, content, title, timestamp, sign, receiveTime, verificationCode,
           (value: string): string => encodeURIComponent(value)
         );
         replaced = replaced.split('\n').join('%0A');
@@ -100,7 +101,7 @@ export class WebhookSender {
     } else if (webParams.startsWith('{')) {
       // 模式3：JSON 报文——标签替换为 JSON 转义值（不含首尾引号）
       bodyStr = WebhookSender.replaceTags(
-        webParams, from, content, title, timestamp, sign, receiveTime,
+        webParams, from, content, title, timestamp, sign, receiveTime, verificationCode,
         (value: string): string => WebhookSender.escapeJson(value)
       );
       contentType = 'application/json; charset=utf-8';
@@ -114,7 +115,7 @@ export class WebhookSender {
         }
       }
       const replaced: string = WebhookSender.replaceTags(
-        params, from, content, title, timestamp, sign, receiveTime,
+        params, from, content, title, timestamp, sign, receiveTime, verificationCode,
         (value: string): string => value
       );
       const pairs: string[] = replaced.split('&');
@@ -227,6 +228,7 @@ export class WebhookSender {
     timestamp: string,
     sign: string,
     receiveTime: string,
+    verificationCode: string,
     transform: (value: string) => string
   ): string {
     let out: string = template;
@@ -235,6 +237,7 @@ export class WebhookSender {
     out = out.split('[msg]').join(transform(content));
     out = out.split('[org_content]').join(transform(content));
     out = out.split('[title]').join(transform(title));
+    out = out.split('[verification_code]').join(transform(verificationCode));
     out = out.split('[card_slot]').join(transform(title));
     out = out.split('[device_mark]').join(transform(WEBHOOK_DEVICE_MARK));
     out = out.split('[app_version]').join(transform(WEBHOOK_APP_VERSION));

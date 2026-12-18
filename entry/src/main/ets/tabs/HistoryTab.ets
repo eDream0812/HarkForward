@@ -1,14 +1,26 @@
 import { common } from '@kit.AbilityKit';
+import { pasteboard } from '@kit.BasicServicesKit';
 import { preferences } from '@kit.ArkData';
 import { NotificationRecord } from '../models/NotificationRecord';
-import { AppConfig } from '../models/AppConfig';
+import { RuleType } from '../models/ForwardRule';
+import { PushServer } from '../models/PushServer';
+import { BarkMessageParams } from '../models/BarkMessageParams';
 import { NotificationHistoryManager } from '../utils/NotificationHistoryManager';
 import { PreferencesUtil } from '../utils/PreferencesUtil';
+import { BarkSender, BarkSendResult } from '../utils/BarkSender';
+import { MessageTemplate, RenderedMessage, TemplateContext } from '../utils/MessageTemplate';
+import { VerificationCodeUtil } from '../utils/VerificationCodeUtil';
 import { Logger } from '../utils/Logger';
 import { LayoutUtil } from '../utils/LayoutUtil';
 import { UiUtils, MaterialConfig } from '../utils/UiUtils';
-import { FILTER_INDEX_ALL, FILTER_INDEX_SUCCESS, FILTER_INDEX_FAILED, FILTER_INDEX_FILTERED, filterModeLabel } from '../utils/Labels';
-import { RecordStatus, FilterMode } from '../utils/Constants';
+import {
+  FILTER_INDEX_ALL,
+  FILTER_INDEX_SUCCESS,
+  FILTER_INDEX_FAILED,
+  FILTER_INDEX_FILTERED,
+  ruleTypeLabel
+} from '../utils/Labels';
+import { RecordStatus } from '../utils/Constants';
 
 @ComponentV2
 export struct HistoryTab {
@@ -17,13 +29,12 @@ export struct HistoryTab {
   @Param filterIndex: number = 0;
   @Param contentOpacity: number = 1;
   @Param breakpoint: string = 'sm';
+  @Param contentTopPad: number = LayoutUtil.HISTORY_TAB_CONTENT_TOP_PAD;
   @Local records: NotificationRecord[] = [];
   @Local selectedRecord: NotificationRecord | null = null;
   @Local showDetail: boolean = false;
   @Local isRefreshing: boolean = false;
-  @Local appConfig: AppConfig = new AppConfig();
-  @Local _filterBundles: string[] = [];
-  @Local _filterMode: string = FilterMode.BLACKLIST;
+  @Local isResending: boolean = false;
   @Local pullOffset: number = 0;
   @Local filteredRecords: NotificationRecord[] = [];
 
@@ -36,7 +47,6 @@ export struct HistoryTab {
   aboutToAppear(): void {
     this.context = this.getUIContext().getHostContext() as common.UIAbilityContext;
     this.loadData();
-    this.loadConfig();
     this.registerHistoryListener();
   }
 
@@ -48,7 +58,6 @@ export struct HistoryTab {
   onIsActiveChange(): void {
     if (this.isActive) {
       this.loadData();
-      this.loadConfig();
     }
   }
 
@@ -60,11 +69,6 @@ export struct HistoryTab {
   @Monitor('filterIndex')
   onFilterIndexChange(): void {
     this.updateFilteredRecords();
-  }
-
-  private async loadConfig(): Promise<void> {
-    this.appConfig = await PreferencesUtil.getAppConfig(this.context!);
-    this.syncFilterState();
   }
 
   private async reloadFromDisk(): Promise<void> {
@@ -135,6 +139,17 @@ export struct HistoryTab {
     UiUtils.showToast(this.getUIContext(), message);
   }
 
+  private async copyBundleName(bundleName: string): Promise<void> {
+    try {
+      const data: pasteboard.PasteData = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, bundleName);
+      await pasteboard.getSystemPasteboard().setData(data);
+      this.showToast('包名已复制');
+    } catch (e) {
+      Logger.error('Copy bundle name failed', e);
+      this.showToast('复制失败');
+    }
+  }
+
   private async clearHistory(): Promise<void> {
     UiUtils.showConfirm(
       this.getUIContext(),
@@ -161,46 +176,118 @@ export struct HistoryTab {
 
   private showRecordDetail(record: NotificationRecord): void {
     this.selectedRecord = record;
-    this.loadConfig();
     this.showDetail = true;
   }
 
-  private syncFilterState(): void {
-    this._filterBundles = [...this.appConfig.filteredBundles];
-    this._filterMode = this.appConfig.filterMode;
-  }
-
-  private isBundleInFilter(bundle: string): boolean {
-    return this._filterBundles.includes(bundle);
-  }
-
-  private getFilterButtonText(bundle: string): string {
-    const listName = filterModeLabel(this._filterMode);
-    if (this.isBundleInFilter(bundle)) {
-      return `从${listName}移除`;
+  /**
+   * 手动重发一条历史通知。
+   * 与扩展进程的转发逻辑保持一致：按当前全局/服务器模板渲染，发往所有已启用的服务器。
+   * 重发结果回写到同一条历史记录（不新建记录），详情页内实时生效。
+   */
+  private async resendRecord(record: NotificationRecord): Promise<void> {
+    if (this.isResending) {
+      return;
     }
-    return `添加到${listName}`;
-  }
-
-  private async toggleFilterBundle(bundle: string): Promise<void> {
-    const wasInList = this.appConfig.filteredBundles.includes(bundle);
-    const listName = this.appConfig.filterMode === FilterMode.BLACKLIST ? '黑名单' : '白名单';
-    const idx = this.appConfig.filteredBundles.indexOf(bundle);
-    if (idx >= 0) {
-      this.appConfig.filteredBundles.splice(idx, 1);
-      this.appConfig.filteredBundles = [...this.appConfig.filteredBundles];
-      this.appConfig.bundleNameMap.delete(bundle);
-    } else {
-      this.appConfig.filteredBundles.push(bundle);
-      if (!this.appConfig.bundleNameMap.has(bundle) && this.selectedRecord) {
-        const label = this.selectedRecord.appName || bundle;
-        this.appConfig.bundleNameMap.set(bundle, label);
+    this.isResending = true;
+    try {
+      await PreferencesUtil.refreshStore(this.context!);
+      const appConfig = await PreferencesUtil.getAppConfig(this.context!);
+      const servers: PushServer[] = (await PreferencesUtil.getPushServers(this.context!))
+        .filter((server: PushServer): boolean => server.isUsable());
+      if (servers.length === 0) {
+        this.showToast('没有可用的推送服务器');
+        return;
       }
+
+      const defaultTitle: string = record.title;
+      let defaultBody: string = record.body;
+      if (record.additionalText && record.additionalText.length > 0) {
+        defaultBody = `${defaultBody}\n${record.additionalText}`;
+      }
+
+      const verificationCode: string = record.verificationCode.length > 0
+        ? record.verificationCode
+        : VerificationCodeUtil.extract(record.body.length > 0 ? record.body : record.title);
+      const tasks: Promise<BarkSendResult>[] = [];
+      for (let i = 0; i < servers.length; i++) {
+        const server: PushServer = servers[i];
+        const templateContext = new TemplateContext();
+        templateContext.appName = record.appName;
+        templateContext.bundleName = record.bundleName;
+        templateContext.title = record.title;
+        templateContext.body = record.body;
+        templateContext.additionalText = record.additionalText;
+        templateContext.sender = record.ruleType === RuleType.SMS ? record.title : '';
+        templateContext.receiveTime = record.receiveTime;
+        templateContext.verificationCode = verificationCode;
+        const rendered: RenderedMessage = MessageTemplate.resolve(
+          appConfig.titleTemplate,
+          appConfig.bodyTemplate,
+          server.titleTemplate,
+          server.bodyTemplate,
+          '',
+          '',
+          templateContext,
+          defaultTitle,
+          defaultBody
+        );
+        tasks.push(
+          BarkSender.send(server, rendered.title, rendered.body, record.appName,
+            record.ruleType === RuleType.CALL,
+            !rendered.titleCustom, verificationCode,
+            server.isBark()
+              ? BarkMessageParams.fromServer(server, templateContext, rendered.body)
+              : null)
+        );
+      }
+
+      const results: BarkSendResult[] = await Promise.all(tasks);
+      let successCount: number = 0;
+      let lastError: string = '';
+      let firstResponse: string = '';
+      for (let i = 0; i < results.length; i++) {
+        if (results[i].success) {
+          successCount++;
+          if (firstResponse.length === 0) {
+            firstResponse = results[i].responseBody;
+          }
+        } else {
+          lastError = results[i].message;
+        }
+      }
+
+      if (successCount > 0) {
+        await NotificationHistoryManager.updateRecord(
+          record.id,
+          RecordStatus.SUCCESS,
+          `重发成功（${successCount}/${servers.length} 个服务器）`,
+          firstResponse,
+          this.context!
+        );
+        this.showToast(`重发成功（${successCount}/${servers.length}）`);
+      } else {
+        await NotificationHistoryManager.updateRecord(
+          record.id,
+          RecordStatus.FAILED,
+          lastError.length > 0 ? lastError : '重发失败',
+          '',
+          this.context!
+        );
+        this.showToast('重发失败');
+      }
+
+      await this.loadData();
+      const refreshed: NotificationRecord | undefined =
+        this.records.find((item: NotificationRecord): boolean => item.id === record.id);
+      if (refreshed !== undefined) {
+        this.selectedRecord = refreshed;
+      }
+    } catch (e) {
+      Logger.error('Resend notification failed', e);
+      this.showToast('重发失败，请重试');
+    } finally {
+      this.isResending = false;
     }
-    await PreferencesUtil.saveAppConfig(this.appConfig, this.context!);
-    this.appConfig = await PreferencesUtil.getAppConfig(this.context!);
-    this.syncFilterState();
-    this.showToast(wasInList ? `已从${listName}移除` : `已添加到${listName}`);
   }
 
   private appNameMaxWidth(): number {
@@ -257,7 +344,7 @@ export struct HistoryTab {
         }
         .width('100%')
         .alignItems(HorizontalAlign.Center)
-        .padding(LayoutUtil.contentPadding(this.breakpoint, LayoutUtil.HISTORY_TAB_CONTENT_TOP_PAD))
+        .padding(LayoutUtil.contentPadding(this.breakpoint, this.contentTopPad))
       }
       .layoutWeight(1)
       .align(Alignment.Top)
@@ -305,7 +392,6 @@ export struct HistoryTab {
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.background'))
-    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     .bindSheet(!!this.showDetail, this.DetailSheet(), {
       detents: [SheetSize.MEDIUM],
       showClose: true,
@@ -332,6 +418,14 @@ export struct HistoryTab {
             .fontWeight(FontWeight.Medium)
             .margin({ left: 6 })
         }
+        Text(ruleTypeLabel(record.ruleType))
+          .fontSize(10)
+          .fontColor($r('app.color.primary'))
+          .fontWeight(FontWeight.Medium)
+          .padding({ left: 6, right: 6, top: 1, bottom: 1 })
+          .backgroundColor($r('app.color.primary_tint'))
+          .borderRadius(6)
+          .margin({ left: 6 })
         Blank()
         Text(record.appName || record.bundleName || '未知应用')
           .fontSize(12)
@@ -395,8 +489,9 @@ export struct HistoryTab {
         Scroll() {
           Column() {
             this.DetailRow('状态', UiUtils.statusText(this.selectedRecord.status), UiUtils.statusColor(this.selectedRecord.status))
+            this.DetailRow('类型', ruleTypeLabel(this.selectedRecord.ruleType), $r('app.color.primary'))
             this.DetailRow('来源应用', this.selectedRecord.appName || '未知', $r('app.color.text_primary'))
-            this.DetailRowWithAction('应用包名', this.selectedRecord.bundleName || '-', $r('app.color.text_secondary'))
+            this.BundleNameRow(this.selectedRecord.bundleName)
             this.DetailRow('通知标题', this.selectedRecord.title || '-', $r('app.color.text_primary'))
             this.DetailRowMultiLine('通知内容', this.selectedRecord.body || '-', $r('app.color.text_primary'))
 
@@ -425,18 +520,59 @@ export struct HistoryTab {
         .edgeEffect(EdgeEffect.Spring)
         .align(Alignment.TopStart)
         Divider().color($r('app.color.divider')).margin({ top: 8 })
-        Button('删除此记录', { buttonStyle: ButtonStyleMode.EMPHASIZED, role: ButtonRole.ERROR })
-          .width('100%')
-          .height(44)
-          .margin({ top: 12 })
-          .onClick(() => {
-            this.deleteRecord(this.selectedRecord!.id);
-          })
+        Row({ space: 12 }) {
+          Button(this.isResending ? '重发中...' : '重发通知', { buttonStyle: ButtonStyleMode.NORMAL })
+            .layoutWeight(1)
+            .height(44)
+            .enabled(!this.isResending)
+            .onClick(() => {
+              const record: NotificationRecord | null = this.selectedRecord;
+              if (record !== null) {
+                this.resendRecord(record);
+              }
+            })
+          Button('删除此记录', { buttonStyle: ButtonStyleMode.EMPHASIZED, role: ButtonRole.ERROR })
+            .layoutWeight(1)
+            .height(44)
+            .onClick(() => {
+              const record: NotificationRecord | null = this.selectedRecord;
+              if (record !== null) {
+                this.deleteRecord(record.id);
+              }
+            })
+        }
+        .width('100%')
+        .margin({ top: 12 })
       }
     }
     .width('100%')
     .height('100%')
     .padding({ left: 20, right: 20, top: 16, bottom: 16 })
+  }
+
+  @Builder
+  BundleNameRow(bundleName: string): void {
+    Row() {
+      Text('应用包名')
+        .fontSize(13)
+        .fontColor($r('app.color.text_tertiary'))
+        .constraintSize({ minWidth: 72 })
+      Text(bundleName.length > 0 ? bundleName : '-')
+        .fontSize(14)
+        .fontColor($r('app.color.text_secondary'))
+        .layoutWeight(1)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      if (bundleName.length > 0) {
+        Button('复制', { buttonStyle: ButtonStyleMode.TEXTUAL, controlSize: ControlSize.SMALL })
+          .fontColor($r('app.color.warning'))
+          .onClick(() => {
+            this.copyBundleName(bundleName);
+          })
+      }
+    }
+    .width('100%')
+    .margin({ top: 8, bottom: 8 })
   }
 
   @Builder
@@ -476,32 +612,4 @@ export struct HistoryTab {
     .alignItems(VerticalAlign.Top)
   }
 
-  @Builder
-  DetailRowWithAction(label: string, value: string, valueColor: ResourceColor): void {
-    Row() {
-      Text(label)
-        .fontSize(13)
-        .fontColor($r('app.color.text_tertiary'))
-        .constraintSize({ minWidth: 72 })
-      Text(value)
-        .fontSize(14)
-        .fontColor(valueColor)
-        .layoutWeight(1)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-      Button(this.getFilterButtonText(value))
-        .fontSize(11)
-        .height(28)
-        .margin({ left: 8 })
-        .buttonStyle(ButtonStyleMode.NORMAL)
-        .backgroundColor(this.isBundleInFilter(value) ? $r('app.color.danger') : $r('app.color.primary'))
-        .fontColor(Color.White)
-        .onClick(() => {
-          this.toggleFilterBundle(value);
-        })
-    }
-    .width('100%')
-    .margin({ top: 8, bottom: 8 })
-    .alignItems(VerticalAlign.Center)
-  }
 }

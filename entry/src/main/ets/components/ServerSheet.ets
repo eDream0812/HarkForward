@@ -12,6 +12,8 @@ import {
 import { MaterialConfig } from '../utils/UiUtils';
 import { ControlMaterialModifier, MenuMaterialModifier } from './MaterialModifier';
 import { FormField, FormSelectField, FormStaticField, FormHint, FormSubHeading } from './FormFields';
+import { TemplateEditor, TemplateTagInsertion } from './TemplateEditor';
+import { TemplateTagBar } from './TemplateTagBar';
 
 @ComponentV2
 export struct ServerSheet {
@@ -22,11 +24,15 @@ export struct ServerSheet {
   @Event onSave: (server: PushServer) => void = () => {};
   @Event onClose: () => void = () => {};
   @Local draft: ServerDraft = new ServerDraft();
+  @Local activeBarkTemplate: string = '';
+  @Local barkTagInsertion: TemplateTagInsertion | null = null;
 
   @Monitor('show')
   onShowChange(): void {
     if (this.show) {
       this.draft = this.editingServer ? ServerDraft.fromServer(this.editingServer) : new ServerDraft();
+      this.activeBarkTemplate = '';
+      this.barkTagInsertion = null;
     }
   }
 
@@ -58,7 +64,12 @@ export struct ServerSheet {
               .selected(serverTypeIndexOf(this.draft.type))
               .value(serverTypeDisplayName(this.draft.type))
               .onSelect((index: number) => {
-                this.draft.type = SERVER_TYPES[index] ?? 'bark';
+                const type: string = SERVER_TYPES[index] ?? 'bark';
+                if (this.draft.type !== type) {
+                  this.activeBarkTemplate = '';
+                  this.barkTagInsertion = null;
+                  this.draft.type = type;
+                }
                 // ggsuper 无需填地址，切到该类型时直接锁定官方服务地址
                 if (this.draft.isGgsuper()) {
                   this.draft.serverUrl = GGSUPER_OFFICIAL_URL;
@@ -303,13 +314,18 @@ export struct ServerSheet {
               editable: !this.locked,
               onSelect: (index: number) => { this.draft.webhookMethod = index; }
             })
-            FormField({
-              label: '消息模板（Params） (可选)', placeholder: '如: {"text": "[msg]"} 或 text=[msg]',
-              text: this.draft.webhookParams, password: false, editable: !this.locked,
-              onChange: (value: string) => { this.draft.webhookParams = value; }
+            TemplateEditor({
+              body: this.draft.webhookParams,
+              templateType: 'webhook',
+              fieldKey: 'webhook_params',
+              singleField: true,
+              fieldLabel: '消息模板（Params） (可选)',
+              labelMarginTop: 16,
+              placeholder: '如: {"text": "[msg]"} 或 text=[msg]',
+              editable: !this.locked,
+              onBodyChange: (value: string) => { this.draft.webhookParams = value; }
             })
             FormHint({ text: '以 { 开头按 JSON 报文发送；否则按表单提交；留空时 GET 追加 from/content 参数、POST 发送默认表单' })
-            FormHint({ text: '可用标签：[from] [content] [msg] [org_content] [title] [card_slot] [timestamp] [sign] [device_mark] [app_version] [receive_time]' })
             Row() {
               Text('自定义Headers (可选)')
                 .fontSize(13)
@@ -379,6 +395,17 @@ export struct ServerSheet {
             FormHint({ text: '填写后需响应内容包含该关键字才算发送成功；留空时 HTTP 2xx 即视为成功' })
           }
 
+          FormSubHeading({ text: '自定义消息模板' })
+          TemplateEditor({
+            title: this.draft.titleTemplate,
+            body: this.draft.bodyTemplate,
+            templateType: 'all',
+            fieldKey: 'server',
+            editable: !this.locked,
+            onTitleChange: (value: string) => { this.draft.titleTemplate = value; },
+            onBodyChange: (value: string) => { this.draft.bodyTemplate = value; }
+          })
+
           if (this.draft.isBark() || this.draft.isHotify() || this.draft.isNtfy()) {
             FormSubHeading({ text: this.draft.isNtfy() ? '推送参数 (ntfy)' : '推送参数' })
             FormField({
@@ -413,6 +440,92 @@ export struct ServerSheet {
             }
 
             if (this.draft.isBark()) {
+              FormSubHeading({ text: 'Bark 扩展参数' })
+              FormHint({ text: '留空时不发送' })
+              this.BarkTemplateFields()
+              FormField({
+                label: '大图 URL 模板', placeholder: 'https://...',
+                text: this.draft.barkImage, password: false, editable: !this.locked,
+                onChange: (value: string) => { this.draft.barkImage = value; }
+              })
+              FormField({
+                label: '角标数字', placeholder: '如: 1，0 表示清除',
+                text: this.draft.barkBadge, password: false, editable: !this.locked,
+                onChange: (value: string) => { this.draft.barkBadge = value; }
+              })
+              FormField({
+                label: '重要警告音量', placeholder: '0-10，仅 critical 级别生效',
+                text: this.draft.barkVolume, password: false, editable: !this.locked,
+                onChange: (value: string) => { this.draft.barkVolume = value; }
+              })
+              Row() {
+                Text('循环响铃 30 秒').fontSize(13).fontColor($r('app.color.text_tertiary')).layoutWeight(1)
+                Toggle({ type: ToggleType.Switch, isOn: this.draft.barkCall })
+                  .onChange((isOn: boolean) => { this.draft.barkCall = isOn; })
+                  .enabled(!this.locked)
+                  .attributeModifier(new ControlMaterialModifier())
+              }.width('100%').height(44).alignItems(VerticalAlign.Center)
+              Row() {
+                Text('自动复制').fontSize(13).fontColor($r('app.color.text_tertiary')).layoutWeight(1)
+                Toggle({ type: ToggleType.Switch, isOn: this.draft.barkAutoCopy })
+                  .onChange((isOn: boolean) => { this.draft.barkAutoCopy = isOn; })
+                  .enabled(!this.locked)
+                  .attributeModifier(new ControlMaterialModifier())
+              }.width('100%').height(44).alignItems(VerticalAlign.Center)
+              FormField({
+                label: '点击跳转 URL 模板', placeholder: 'https://...',
+                text: this.draft.barkUrl, password: false, editable: !this.locked,
+                onChange: (value: string) => { this.draft.barkUrl = value; }
+              })
+              FormSelectField({
+                label: '点击行为',
+                options: [{ value: '默认' }, { value: 'alert (操作弹窗)' }, { value: 'none (仅打开应用)' }],
+                selected: this.barkActionIndex(),
+                value: this.barkActionText(),
+                editable: !this.locked,
+                onSelect: (index: number) => {
+                  this.draft.barkAction = index === 1 ? 'alert' : index === 2 ? 'none' : '';
+                }
+              })
+              FormSelectField({
+                label: '历史归档',
+                options: [{ value: '跟随客户端' }, { value: '保存' }, { value: '不保存' }],
+                selected: this.barkArchiveIndex(),
+                value: this.barkArchiveText(),
+                editable: !this.locked,
+                onSelect: (index: number) => {
+                  this.draft.barkArchive = index === 1 ? '1' : index === 2 ? '0' : '';
+                }
+              })
+              FormSelectField({
+                label: '前台展示',
+                options: [{ value: '跟随客户端' }, { value: '展示' }, { value: '不展示' }],
+                selected: this.barkForegroundIndex(),
+                value: this.barkForegroundText(),
+                editable: !this.locked,
+                onSelect: (index: number) => {
+                  this.draft.barkForegroundShow = index === 1 ? '1' : index === 2 ? '0' : '';
+                }
+              })
+              FormField({
+                label: '铃声时长 (秒)', placeholder: '1-60，需先填写自定义铃声',
+                text: this.draft.barkSoundDuration, password: false, editable: !this.locked,
+                onChange: (value: string) => { this.draft.barkSoundDuration = value; }
+              })
+              Row() {
+                Text('正文按 Markdown 发送').fontSize(13).fontColor($r('app.color.text_tertiary')).layoutWeight(1)
+                Toggle({ type: ToggleType.Switch, isOn: this.draft.barkMarkdown })
+                  .onChange((isOn: boolean) => { this.draft.barkMarkdown = isOn; })
+                  .enabled(!this.locked)
+                  .attributeModifier(new ControlMaterialModifier())
+              }.width('100%').height(44).alignItems(VerticalAlign.Center)
+              Row() {
+                Text('正文按行拆分为收件箱').fontSize(13).fontColor($r('app.color.text_tertiary')).layoutWeight(1)
+                Toggle({ type: ToggleType.Switch, isOn: this.draft.barkInbox })
+                  .onChange((isOn: boolean) => { this.draft.barkInbox = isOn; })
+                  .enabled(!this.locked)
+                  .attributeModifier(new ControlMaterialModifier())
+              }.width('100%').height(44).alignItems(VerticalAlign.Center)
               FormSubHeading({ text: '加密推送' })
               Row() {
                 Text('启用加密').fontSize(13).fontColor($r('app.color.text_tertiary')).layoutWeight(1)
@@ -486,30 +599,6 @@ export struct ServerSheet {
             }
           }
 
-          FormSubHeading({ text: '转发条件' })
-          Row() {
-            Text('仅关键词命中时转发').fontSize(13).fontColor($r('app.color.text_tertiary')).layoutWeight(1)
-            Toggle({ type: ToggleType.Switch, isOn: this.draft.keywordFilterEnabled })
-              .onChange((isOn: boolean) => {
-                this.getUIContext().animateTo({ duration: 250, curve: Curve.EaseInOut }, (): void => {
-                  this.draft.keywordFilterEnabled = isOn;
-                });
-              })
-              .enabled(!this.locked)
-              .attributeModifier(new ControlMaterialModifier())
-          }.width('100%').height(44).alignItems(VerticalAlign.Center)
-          if (this.draft.keywordFilterEnabled) {
-            Column() {
-              FormField({
-                label: '关键词', placeholder: '如: 验证码,快递',
-                text: this.draft.keywordFilter, password: false, editable: !this.locked,
-                onChange: (value: string) => { this.draft.keywordFilter = value; }
-              })
-              FormHint({ text: '多个关键词用中/英文逗号分隔；不区分大小写，通知标题或内容命中任一关键词才会转发到配置了对应关键词的服务器；未开启本开关的服务器会转发所有通知' })
-            }
-            .width('100%')
-            .transition(TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: -16 })))
-          }
         }
         .width('100%')
         .padding({ left: 20, right: 20, top: 4, bottom: 16 })
@@ -531,6 +620,60 @@ export struct ServerSheet {
     .height('100%')
   }
 
+  @Builder
+  BarkTemplateFields(): void {
+    TemplateTagBar({
+      hint: '先选中下方的模板输入框，再点标签插入变量',
+      editable: !this.locked && this.activeBarkTemplate.length > 0,
+      onInsert: (tag: string) => {
+        this.barkTagInsertion = new TemplateTagInsertion(this.activeBarkTemplate, tag);
+      }
+    })
+      .margin({ top: 12 })
+    TemplateEditor({
+      body: this.draft.barkSubtitle,
+      fieldKey: 'bark_subtitle',
+      singleField: true,
+      fieldLabel: '副标题模板',
+      placeholder: '输入文字，或点击上方标签插入变量',
+      labelMarginTop: 16,
+      compactBody: true,
+      editable: !this.locked,
+      sharedTagBar: true,
+      tagInsertion: this.barkTagInsertion,
+      onActivate: () => { this.activeBarkTemplate = 'bark_subtitle'; },
+      onBodyChange: (value: string) => { this.draft.barkSubtitle = value; }
+    })
+    TemplateEditor({
+      body: this.draft.barkCopy,
+      fieldKey: 'bark_copy',
+      singleField: true,
+      fieldLabel: '复制内容模板',
+      placeholder: '输入文字，或点击上方标签插入变量',
+      labelMarginTop: 16,
+      compactBody: true,
+      editable: !this.locked,
+      sharedTagBar: true,
+      tagInsertion: this.barkTagInsertion,
+      onActivate: () => { this.activeBarkTemplate = 'bark_copy'; },
+      onBodyChange: (value: string) => { this.draft.barkCopy = value; }
+    })
+    TemplateEditor({
+      body: this.draft.barkData,
+      fieldKey: 'bark_data',
+      singleField: true,
+      fieldLabel: '自定义数据 (data)',
+      placeholder: '可输入文本或插入变量',
+      labelMarginTop: 16,
+      compactBody: true,
+      editable: !this.locked,
+      sharedTagBar: true,
+      tagInsertion: this.barkTagInsertion,
+      onActivate: () => { this.activeBarkTemplate = 'bark_data'; },
+      onBodyChange: (value: string) => { this.draft.barkData = value; }
+    })
+  }
+
   private saveServerFromSheet(): void {
     const id = this.editingServer ? this.editingServer.id : PushServer.generateId();
     const server = this.draft.toServer(id);
@@ -540,6 +683,48 @@ export struct ServerSheet {
   private expectedKeyLen(): number {
     const algo = ServerDraft.ALGO_OPTIONS[this.draft.encryptionAlgo] ?? 'AES-128';
     return BarkEncrypt.getExpectedKeyLength(algo);
+  }
+
+  private barkActionIndex(): number {
+    if (this.draft.barkAction === 'alert') {
+      return 1;
+    }
+    return this.draft.barkAction === 'none' ? 2 : 0;
+  }
+
+  private barkActionText(): string {
+    if (this.draft.barkAction === 'alert') {
+      return 'alert (操作弹窗)';
+    }
+    return this.draft.barkAction === 'none' ? 'none (仅打开应用)' : '默认';
+  }
+
+  private barkArchiveIndex(): number {
+    if (this.draft.barkArchive === '1') {
+      return 1;
+    }
+    return this.draft.barkArchive === '0' ? 2 : 0;
+  }
+
+  private barkArchiveText(): string {
+    if (this.draft.barkArchive === '1') {
+      return '保存';
+    }
+    return this.draft.barkArchive === '0' ? '不保存' : '跟随客户端';
+  }
+
+  private barkForegroundIndex(): number {
+    if (this.draft.barkForegroundShow === '1') {
+      return 1;
+    }
+    return this.draft.barkForegroundShow === '0' ? 2 : 0;
+  }
+
+  private barkForegroundText(): string {
+    if (this.draft.barkForegroundShow === '1') {
+      return '展示';
+    }
+    return this.draft.barkForegroundShow === '0' ? '不展示' : '跟随客户端';
   }
 
   private keyLenStatus(): string {

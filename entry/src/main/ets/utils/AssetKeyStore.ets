@@ -45,8 +45,8 @@ export class AssetKeyStore {
     }
   }
 
-  /** 读取指定服务器的密钥；不存在或失败时返回空串。 */
-  static async loadKey(serverId: string): Promise<string> {
+  /** 读取指定服务器的密钥。备份时读取失败应中止，避免悄悄丢失可以恢复的密钥。 */
+  static async loadKey(serverId: string, strict: boolean = false): Promise<string> {
     if (!AssetKeyStore.isSupported()) {
       return '';
     }
@@ -66,8 +66,11 @@ export class AssetKeyStore {
     } catch (e) {
       // 查无此项时 asset.query 抛 NOT_FOUND 业务错误，按空串处理
       const err = e as BusinessError;
-      if (String(err.code) !== '24000011') {
+      if (String(err.code) !== '24000002') {
         Logger.error(`AssetKeyStore.loadKey failed: ${err.code} ${err.message}`);
+        if (strict) {
+          throw new Error('Failed to read Bark key');
+        }
       }
       return '';
     }
@@ -84,7 +87,7 @@ export class AssetKeyStore {
       await asset.remove(query);
     } catch (e) {
       const err = e as BusinessError;
-      if (String(err.code) !== '24000011') {
+      if (String(err.code) !== '24000002') {
         Logger.error(`AssetKeyStore.removeKey failed: ${err.code} ${err.message}`);
       }
     }

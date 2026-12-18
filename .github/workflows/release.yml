@@ -1,0 +1,410 @@
+name: Release — Build Unsigned HAP
+
+# ============================================================
+# 触发条件
+#   1. 推送 tag vX.Y.Z 或 vX.Y.Z-beta.N（由本地 bin/release 脚本触发的标准流程）
+#   2. workflow_dispatch 手动触发，可指定版本号 / runner
+#
+# 构建环境：托管 runner 使用 wallleap/timelynotify 项目构建的 GHCR 镜像
+#   ghcr.io/wallleap/harmonyos-ci:latest（预装 DevEco Command Line Tools + JDK17）
+#
+# 产物：未签名（unsigned）HAP，上传 Artifact 并挂载 GitHub Release。
+#   该包不能直接安装，仅供存档或后续自行签名/重打包。
+# ============================================================
+on:
+  push:
+    tags:
+      - 'v[0-9]*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '手动版本号 x.y.z[-beta.n]（tag 触发时自动忽略）'
+        required: false
+        default: ''
+      runner_pool:
+        description: 'Runner：ubuntu-24.04=托管（用 GHCR 镜像）；self-hosted=自安装 SDK'
+        required: false
+        type: choice
+        options:
+          - ubuntu-24.04
+          - self-hosted
+        default: ubuntu-24.04
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  BUNDLE_NAME: com.harmonysendios.bark
+  OHPM_REGISTRY: ${{ vars.OHPM_REGISTRY }}
+
+# 统一用 bash 跑 run 步骤：容器内默认 sh(dash) 不支持 set -o pipefail
+defaults:
+  run:
+    shell: bash
+
+# ============================================================
+# Job 1 · prepare —— 解析版本号，输出到下游 jobs
+# ============================================================
+jobs:
+  prepare:
+    name: Prepare · 解析版本号
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.parse.outputs.version }}
+      app_version: ${{ steps.parse.outputs.app_version }}
+      version_code: ${{ steps.parse.outputs.version_code }}
+      tag: ${{ steps.parse.outputs.tag }}
+      prerelease: ${{ steps.parse.outputs.prerelease }}
+      runner_pool: ${{ steps.parse.outputs.runner_pool }}
+      changelog: ${{ steps.changelog.outputs.changelog }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: 解析版本号
+        id: parse
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          INPUT_RUNNER_POOL: ${{ github.event.inputs.runner_pool }}
+        run: |
+          set -euo pipefail
+          source bin/versioning.sh
+          # ---- 1. 版本号来源：tag 优先 → 手动输入 → 报错 ----
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
+            version_parse "${GITHUB_REF_NAME:-}" || exit 1
+            echo "触发方式: tag push ($VERSION_TAG)"
+          elif [ -n "$INPUT_VERSION" ]; then
+            version_parse "$INPUT_VERSION" || exit 1
+            echo "触发方式: workflow_dispatch (手动版本 $VERSION_TAG)"
+          else
+            echo "错误: 既不是 tag 触发也未提供手动 version 输入"
+            exit 1
+          fi
+
+          PRERELEASE=false
+          if [ "$VERSION_STAGE" = beta ]; then PRERELEASE=true; fi
+
+          RUNNER="$INPUT_RUNNER_POOL"
+          RUNNER="${RUNNER:-ubuntu-24.04}"
+          if [ "$RUNNER" = ubuntu-latest ]; then RUNNER=ubuntu-24.04; fi
+
+          echo "version=$VERSION_NAME"           >> "$GITHUB_OUTPUT"
+          echo "app_version=$VERSION_APP_NAME"   >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE"      >> "$GITHUB_OUTPUT"
+          echo "tag=$VERSION_TAG"                >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRERELEASE"          >> "$GITHUB_OUTPUT"
+          echo "runner_pool=$RUNNER"             >> "$GITHUB_OUTPUT"
+
+          echo "========================================"
+          echo "  Tag:           $VERSION_TAG"
+          echo "  versionName:   $VERSION_APP_NAME"
+          echo "  versionCode:   $VERSION_CODE"
+          echo "  GitHub 预发布: $PRERELEASE"
+          echo "  Runner:        $RUNNER"
+          echo "========================================"
+
+      # 收集当前版本相对上一个 tag 的改动，供 GitHub Release 正文展示
+      - name: 生成当前版本改动日志
+        id: changelog
+        run: |
+          set -euo pipefail
+          # 排除本次即将发布的 tag，取 HEAD 之前最近的可达 tag 作为基线
+          PREV_TAG="$(git describe --tags --abbrev=0 --match 'v[0-9]*' "${GITHUB_SHA}^" 2>/dev/null || true)"
+          if [ -n "$PREV_TAG" ]; then
+            echo "改动基线: $PREV_TAG"
+            CHANGES="$(git log --no-merges --pretty=format:'- %s (%h)' "${PREV_TAG}..${GITHUB_SHA}")"
+          else
+            echo "未找到历史 tag，列出最近 20 条提交"
+            CHANGES="$(git log --no-merges --pretty=format:'- %s (%h)' -n 20 "${GITHUB_SHA}")"
+          fi
+          if [ -z "$CHANGES" ]; then
+            CHANGES="- 本次发布无代码改动"
+          fi
+          {
+            echo "changelog<<__CHANGELOG_EOF__"
+            echo "$CHANGES"
+            echo "__CHANGELOG_EOF__"
+          } >> "$GITHUB_OUTPUT"
+          echo "--- 改动日志 ---"
+          echo "$CHANGES"
+
+# ============================================================
+# Job 2 · build —— assembleHap 构建 release 模式 unsigned HAP
+#   signingConfigs 剥离后 hvigor 跳过签名，产出 *-unsigned.hap
+# ============================================================
+  build:
+    name: Build · Unsigned HAP
+    needs: prepare
+    runs-on: ${{ needs.prepare.outputs.runner_pool }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    # 托管 runner 用 timelynotify 项目的 GHCR CI 镜像（预装 DevEco CLT + JDK17）；
+    # 可用仓库 Variable CI_IMAGE 覆盖；self-hosted 时不使用容器
+    container: ${{ needs.prepare.outputs.runner_pool == 'ubuntu-24.04' && (vars.CI_IMAGE || 'ghcr.io/wallleap/harmonyos-ci:latest') || '' }}
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      APP_VERSION: ${{ needs.prepare.outputs.app_version }}
+      VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
+    steps:
+      # --------------------------------------------------------
+      # 关键：本仓库是 sha256 对象格式（git ≥ 2.29 才能读写），
+      # 而 CI 镜像基于 ubuntu:20.04 自带 git 2.25。
+      # actions/checkout 在第一个 step 执行，必须在此之前装好新版 git：
+      # 用 git-core PPA 直接装到 /usr/bin（PATH 最前，checkout 用的就是它）。
+      # 注：step 内改 PATH 对 checkout 无效（checkout 提前解析环境），
+      #     所以必须装到系统路径，不能装到自定义目录。
+      # --------------------------------------------------------
+      - name: 安装新版 git（sha256 仓库必需，必须在 checkout 之前）
+        if: needs.prepare.outputs.runner_pool == 'ubuntu-24.04'
+        run: |
+          set -euo pipefail
+          if git init --object-format=sha256 /tmp/__gitprobe >/dev/null 2>&1; then
+            rm -rf /tmp/__gitprobe
+            echo "git $(git --version) 已支持 sha256，跳过安装"
+            exit 0
+          fi
+          echo "镜像内 $(git --version) 过旧，从 git-core PPA 安装新版"
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends software-properties-common ca-certificates 2>&1 | tail -2
+          add-apt-repository -y ppa:git-core/ppa 2>&1 | tail -2
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends git 2>&1 | tail -2
+          hash -r
+          git --version
+          git init --object-format=sha256 /tmp/__gitprobe >/dev/null 2>&1 \
+            && rm -rf /tmp/__gitprobe \
+            || { echo "错误: 新版 git 仍不支持 sha256"; exit 1; }
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # --------------------------------------------------------
+      # 环境准备：JDK 17（仅 self-hosted 兜底；CI 镜像内已内置）
+      # --------------------------------------------------------
+      - name: Setup JDK 17（self-hosted 兜底）
+        if: needs.prepare.outputs.runner_pool == 'self-hosted'
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      # --------------------------------------------------------
+      # 容器内工具链环境（托管 runner）
+      #   CI 镜像布局：/opt/harmonyos-tools/command-line-tools/{bin, sdk/default, tool/node}
+      # --------------------------------------------------------
+      - name: 容器内工具链环境（托管 runner）
+        if: needs.prepare.outputs.runner_pool == 'ubuntu-24.04'
+        run: |
+          set -euo pipefail
+          # 容器内当前用户(root)与宿主 checkout 属主(runner)不一致，git 会报 dubious ownership 拒绝操作
+          git config --global --add safe.directory "${GITHUB_WORKSPACE:-$(pwd)}"
+          CLT_ROOT="/opt/harmonyos-tools/command-line-tools"
+          for p in "$CLT_ROOT/sdk/default" "$CLT_ROOT/tool/node" "$CLT_ROOT/bin/hvigorw" "$CLT_ROOT/bin/ohpm"; do
+            [ -e "$p" ] || { echo "错误: CI 镜像内缺少 $p"; echo "镜像版本与预期不符？可用仓库 Variable CI_IMAGE 指定其他镜像"; exit 1; }
+          done
+          echo "DEVECO_SDK_HOME=$CLT_ROOT/sdk" >> "$GITHUB_ENV"
+          echo "NODE_HOME=$CLT_ROOT/tool/node" >> "$GITHUB_ENV"
+          echo "HVIGORW=$CLT_ROOT/bin/hvigorw" >> "$GITHUB_ENV"
+          echo "OHPM=$CLT_ROOT/bin/ohpm"       >> "$GITHUB_ENV"
+
+      - name: 环境信息校验
+        run: |
+          set -euo pipefail
+          : "${DEVECO_SDK_HOME:?需要 DEVECO_SDK_HOME（自托管请预装 SDK 并写入环境变量；托管已由上一步设置）}"
+          : "${NODE_HOME:?需要 NODE_HOME}"
+          HVIGORW="${HVIGORW:-$(command -v hvigorw || true)}"
+          : "${HVIGORW:?未找到 hvigorw，自托管请确保在 PATH 或设置 HVIGORW 变量}"
+          export PATH="$NODE_HOME/bin:$PATH"
+          echo "DEVECO_SDK_HOME=$DEVECO_SDK_HOME"
+          echo "NODE_HOME       =$NODE_HOME"
+          echo "HVIGORW         =$HVIGORW"
+          node -v
+          java -version
+          ls "$DEVECO_SDK_HOME" || true
+          echo "PATH=$NODE_HOME/bin:$PATH" >> "$GITHUB_ENV"
+          echo "HVIGORW=$HVIGORW"          >> "$GITHUB_ENV"
+          if command -v ohpm >/dev/null 2>&1; then echo "OHPM=$(which ohpm)" >> "$GITHUB_ENV"
+          elif [ -f "$NODE_HOME/bin/ohpm" ]; then echo "OHPM=$NODE_HOME/bin/ohpm" >> "$GITHUB_ENV"
+          else echo "警告: 未找到 ohpm，将尝试 npm install -g @ohos/ohpm-cli"; fi
+
+      - name: 安装 ohpm（如果缺失）
+        run: |
+          if [ -z "${OHPM:-}" ]; then
+            npm install -g @ohos/ohpm-cli 2>&1 | tail -5
+            echo "OHPM=$(dirname $(dirname $(npm root -g)))/bin/ohpm" >> "$GITHUB_ENV"
+          fi
+          ${OHPM:-ohpm} -v
+
+      # --------------------------------------------------------
+      # OHPM 依赖安装（带缓存加速）
+      # --------------------------------------------------------
+      - name: 缓存 ohpm 依赖
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.ohpm
+            oh_modules
+            entry/oh_modules
+          key: ohpm-${{ runner.os }}-${{ hashFiles('oh-package-lock.json5', 'entry/oh-package.json5') }}
+          restore-keys: |
+            ohpm-${{ runner.os }}-
+
+      - name: 安装 OHPM 依赖
+        run: |
+          set -euo pipefail
+          OHPM_BIN="${OHPM:-ohpm}"
+          if [ -n "$OHPM_REGISTRY" ]; then
+            "$OHPM_BIN" config set registry "$OHPM_REGISTRY"
+          fi
+          "$OHPM_BIN" install --all 2>&1 | tail -20
+
+      # --------------------------------------------------------
+      # 注入版本号 + 剥离签名配置
+      #   material 为空/本机材料 CI 无法解析 → 剥离后 hvigor 产出 unsigned HAP
+      # --------------------------------------------------------
+      - name: 注入版本号并剥离签名配置
+        run: |
+          set -euo pipefail
+          echo "注入 versionName=$APP_VERSION  versionCode=$VERSION_CODE → AppScope/app.json5"
+          perl -i -pe "
+            s/\"versionCode\"\s*:\s*\d+/\"versionCode\": $VERSION_CODE/;
+            s/\"versionName\"\s*:\s*\"[^\"]+\"/\"versionName\": \"$APP_VERSION\"/;
+          " AppScope/app.json5
+          perl -0pi -e 's/\n\s*"signingConfig":\s*"default",//' build-profile.json5
+          perl -0pi -e 's/"signingConfigs":\s*\[.*?\]/"signingConfigs": []/s' build-profile.json5
+          echo "--- 注入结果 ---"
+          cat AppScope/app.json5
+
+      # --------------------------------------------------------
+      # 构建 unsigned HAP（release 模式，模块级打包）
+      #   assembleHap = 模块级打包，产物在 entry/build/default/outputs/default/
+      #   signingConfigs 为空时 hvigor 跳过签名产出 *-unsigned.hap
+      # --------------------------------------------------------
+      - name: 构建 HAP（release，unsigned）
+        run: |
+          set -euo pipefail
+          "$HVIGORW" assembleHap --mode module \
+            -p product=default \
+            -p buildMode=release \
+            --no-daemon 2>&1 | tail -60
+          OUTDIR="entry/build/default/outputs/default"
+          echo "--- 构建产物 ($OUTDIR) ---"
+          ls -lh "$OUTDIR" 2>/dev/null || {
+            echo "错误: 构建失败（未生成 output 目录）";
+            find entry/build -name '*.log' -exec echo '== {} ==' \; -exec head -200 {} \; 2>/dev/null || true;
+            exit 1;
+          }
+
+      - name: 定位 unsigned HAP
+        id: find_unsigned
+        run: |
+          set -euo pipefail
+          HAP="$(find entry/build/default/outputs -name '*-unsigned.hap' -type f 2>/dev/null | head -n1)"
+          if [ -z "$HAP" ]; then
+            echo "错误: 未找到 unsigned .hap，产物文件:"
+            find entry/build/default/outputs -type f 2>/dev/null | head
+            exit 1
+          fi
+          echo "unsigned_hap=$HAP" >> "$GITHUB_OUTPUT"
+          echo "找到 unsigned HAP: $HAP"
+          ls -lh "$HAP"
+
+      # --------------------------------------------------------
+      # 重命名产物 + 计算 SHA256
+      # --------------------------------------------------------
+      - name: 重命名产物 + 计算 SHA256
+        id: sha
+        run: |
+          set -euo pipefail
+          VERSION="${{ needs.prepare.outputs.version }}"
+          BASENAME="harkforward-${VERSION}-unsigned"
+          HAP_OUT="$HOME/$BASENAME.hap"
+          cp "${{ steps.find_unsigned.outputs.unsigned_hap }}" "$HAP_OUT"
+          HAP_SHA="$(sha256sum "$HAP_OUT" | awk '{print $1}')"
+          echo "$HAP_SHA  $BASENAME.hap" > "$HOME/$BASENAME.hap.sha256"
+          cat "$HOME/$BASENAME.hap.sha256"
+          echo "hap_out=$HAP_OUT" >> "$GITHUB_OUTPUT"
+          echo "sha256=$HAP_SHA"  >> "$GITHUB_OUTPUT"
+          echo "--- 最终产物 ---"
+          ls -lh "$HAP_OUT"
+
+      - name: 上传 Artifact（unsigned HAP）
+        uses: actions/upload-artifact@v7
+        with:
+          archive: true
+          name: harkforward-${{ needs.prepare.outputs.version }}-packages
+          path: |
+            ${{ steps.sha.outputs.hap_out }}
+            ${{ steps.sha.outputs.hap_out }}.sha256
+          if-no-files-found: error
+          retention-days: 90
+
+# ============================================================
+# Job 3 · github-release —— 创建 GitHub Release 并挂载 unsigned HAP
+# ============================================================
+  github-release:
+    name: GitHub Release
+    needs: [prepare, build]
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: 下载 artifact（unsigned HAP）
+        uses: actions/download-artifact@v8
+        with:
+          name: harkforward-${{ needs.prepare.outputs.version }}-packages
+          path: ./artifact
+
+      - name: 列出 artifact 文件
+        run: ls -lh ./artifact/
+
+      - name: 创建/更新 GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: Release ${{ needs.prepare.outputs.version }}
+          body: |
+            ## HarkForward ${{ needs.prepare.outputs.version }}
+
+            ### 更新日志
+
+            ${{ needs.prepare.outputs.changelog }}
+
+            ### 版本信息
+
+            - **versionCode**: `${{ needs.prepare.outputs.version_code }}`
+            - **versionName（包内）**: `${{ needs.prepare.outputs.app_version }}`
+            - **包名**: `com.harmonysendios.bark`
+            - **构建**: [Actions Run #${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+
+            ### ⚠️ 未签名包说明
+
+            附件为 **unsigned（未签名）HAP**，无法直接安装到设备。使用方式：
+
+            - 自行用发布/调试证书重签名（hap-sign-tool）后安装
+            - 或仅作为存档 / 重打包素材
+
+            ### 文件完整性校验
+
+            ```sh
+            shasum -a 256 -c harkforward-${{ needs.prepare.outputs.version }}-unsigned.hap.sha256
+            ```
+
+            ### 附件说明
+
+            - `harkforward-${{ needs.prepare.outputs.version }}-unsigned.hap` — 未签名应用包（release 构建）
+            - `*.sha256` — SHA256 校验和
+          files: |
+            ./artifact/harkforward-${{ needs.prepare.outputs.version }}-unsigned.hap
+            ./artifact/harkforward-${{ needs.prepare.outputs.version }}-unsigned.hap.sha256
+          fail_on_unmatched_files: true
+          prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
+          make_latest: ${{ needs.prepare.outputs.prerelease == 'true' && 'false' || 'true' }}
+          generate_release_notes: false

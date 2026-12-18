@@ -1,3 +1,46 @@
+import { BarkMessageParams } from './BarkMessageParams';
+
+/** 单个目标服务器的渲染结果（规则/服务器/全局模板可能不同） */
+export class OfflineQueuePayload {
+  serverId: string = '';
+  title: string = '';
+  body: string = '';
+  /** true 表示标题仍需 BarkSender 自动加 [应用名] 前缀 */
+  prefixAppName: boolean = true;
+  /** 渲染时提取到的验证码，补发时供 Webhook Params 的 [verification_code] 使用 */
+  verificationCode: string = '';
+  /** 已按当前通知渲染的 Bark 扩展参数；旧队列项没有该字段时由发送端按服务器配置回退 */
+  barkParams: BarkMessageParams | null = null;
+
+  toObject(): Record<string, Object> {
+    const obj: Record<string, Object> = {
+      'serverId': this.serverId,
+      'title': this.title,
+      'body': this.body,
+      'prefixAppName': this.prefixAppName,
+      'verificationCode': this.verificationCode
+    };
+    if (this.barkParams !== null) {
+      obj['barkParams'] = this.barkParams.toObject();
+    }
+    return obj;
+  }
+
+  static fromObject(obj: Record<string, Object>): OfflineQueuePayload {
+    const payload = new OfflineQueuePayload();
+    payload.serverId = (obj['serverId'] as string) ?? payload.serverId;
+    payload.title = (obj['title'] as string) ?? payload.title;
+    payload.body = (obj['body'] as string) ?? payload.body;
+    payload.prefixAppName = (obj['prefixAppName'] as boolean) ?? payload.prefixAppName;
+    payload.verificationCode = (obj['verificationCode'] as string) ?? payload.verificationCode;
+    const rawBarkParams = obj['barkParams'] as Record<string, Object> | undefined;
+    if (rawBarkParams !== undefined) {
+      payload.barkParams = BarkMessageParams.fromObject(rawBarkParams);
+    }
+    return payload;
+  }
+}
+
 /**
  * 离线补发队列项。
  *
@@ -38,6 +81,8 @@ export class OfflineQueueItem {
   /** 最早可补发时间戳（ms），0 表示无冷却。条目被保留待补时由 settle 置位，
    *  防止「刚判网络失败 → 同轮 flush 秒级重发」造成的近乎同时双投递。 */
   earliestRetryAt: number = 0;
+  /** 按服务器渲染后的标题/正文；旧队列项没有该字段时回退 pushTitle/pushBody */
+  payloads: OfflineQueuePayload[] = [];
 
   static fromRecord(
     recordId: string,
@@ -45,7 +90,8 @@ export class OfflineQueueItem {
     pushBody: string,
     appName: string,
     failedServerIds: string[],
-    ttlMs: number
+    ttlMs: number,
+    payloads: OfflineQueuePayload[] = []
   ): OfflineQueueItem {
     const item = new OfflineQueueItem();
     item.recordId = recordId;
@@ -57,6 +103,7 @@ export class OfflineQueueItem {
     item.retryCount = 0;
     item.expiryTime = item.enqueueTime + ttlMs;
     item.inflightSince = 0;
+    item.payloads = payloads;
     return item;
   }
 
@@ -71,8 +118,17 @@ export class OfflineQueueItem {
       'retryCount': this.retryCount,
       'expiryTime': this.expiryTime,
       'inflightSince': this.inflightSince,
-      'earliestRetryAt': this.earliestRetryAt
+      'earliestRetryAt': this.earliestRetryAt,
+      'payloads': OfflineQueueItem.payloadsToObjects(this.payloads)
     };
+  }
+
+  private static payloadsToObjects(payloads: OfflineQueuePayload[]): Record<string, Object>[] {
+    const out: Record<string, Object>[] = [];
+    for (let i = 0; i < payloads.length; i++) {
+      out.push(payloads[i].toObject());
+    }
+    return out;
   }
 
   static fromObject(obj: Record<string, Object>): OfflineQueueItem {
@@ -89,6 +145,14 @@ export class OfflineQueueItem {
     item.inflightSince = (obj['inflightSince'] as number) ?? 0;
     // 旧版本队列项没有该字段，默认 0 即可（视为「无冷却，立即可补」）
     item.earliestRetryAt = (obj['earliestRetryAt'] as number) ?? 0;
+    const rawPayloads = obj['payloads'] as Object[] | undefined;
+    if (rawPayloads && Array.isArray(rawPayloads)) {
+      const payloads: OfflineQueuePayload[] = [];
+      for (let i = 0; i < rawPayloads.length; i++) {
+        payloads.push(OfflineQueuePayload.fromObject(rawPayloads[i] as Record<string, Object>));
+      }
+      item.payloads = payloads;
+    }
     return item;
   }
 }

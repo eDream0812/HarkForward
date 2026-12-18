@@ -3,6 +3,7 @@ import { ItemRestriction, LengthMetrics, SegmentButton, SegmentButtonOptions, Se
 import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { StatusTab } from '../tabs/StatusTab';
+import { ForwardTab } from '../tabs/ForwardTab';
 import { HistoryTab } from '../tabs/HistoryTab';
 import { SettingsTab } from '../tabs/SettingsTab';
 import { PreferencesUtil } from '../utils/PreferencesUtil';
@@ -151,11 +152,13 @@ struct IndexPage {
   @Local resetRequested: boolean = false;
   @Local refreshTrigger: number = 0;
   @Local isForwarding: boolean = false;
-  @Local tabOpacities: number[] = [1, 0, 0];
-  @Local tabScales: number[] = [1, 0.96, 0.96];
+  @Local tabOpacities: number[] = [1, 0, 0, 0];
+  @Local tabScales: number[] = [1, 0.96, 0.96, 0.96];
   @Local filterIndex: number = 0;
   @Local historyContentOpacity: number = 1;
   @Local currentBreakpoint: string = 'sm';
+  /** 状态栏高度（vp）：标题栏沉浸滚动时，内容需动态让开状态栏 + MINI 标题栏 */
+  @Local statusBarHeightVp: number = LayoutUtil.STATUS_BAR_FALLBACK_VP;
   @Local tabMaterialType: hdsMaterial.MaterialType = hdsMaterial.MaterialType.ADAPTIVE;
   @Local barMaskColor: ResourceColor = Color.Transparent.toString();
   @Local barMaskHeight: number = 0;
@@ -163,6 +166,7 @@ struct IndexPage {
   @Local tabBarBgColor: ResourceColor = Color.Transparent.toString();
   private tabsController: HdsTabsController = new HdsTabsController();
   private scroller0: Scroller = new Scroller();
+  private forwardScroller: Scroller = new Scroller();
   private scroller1: Scroller = new Scroller();
   private scroller2: Scroller = new Scroller();
   private screenDensity: number = 1;
@@ -177,7 +181,7 @@ struct IndexPage {
     maskColor: '#66000000'
   };
 
-  private readonly tabTitles: string[] = ['HarkForward', '转发历史', '设置'];
+  private readonly tabTitles: string[] = ['HarkForward', '转发', '转发历史', '设置'];
 
   aboutToAppear(): void {
     try {
@@ -192,8 +196,10 @@ struct IndexPage {
       const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
       window.getLastWindow(ctx).then((win: window.Window) => {
         this.mainWindow = win;
+        this.updateStatusBarHeight(win);
         win.on('windowSizeChange', (size: window.Size) => {
           this.updateBreakpointFromPx(size.width);
+          this.updateStatusBarHeight(win);
         });
       });
     } catch (e) {
@@ -238,6 +244,26 @@ struct IndexPage {
     }
   }
 
+  private updateStatusBarHeight(win: window.Window): void {
+    try {
+      const avoidArea: window.AvoidArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
+      const heightVp: number = this.getUIContext().px2vp(avoidArea.topRect.height);
+      if (heightVp > 0) {
+        this.statusBarHeightVp = heightVp;
+      }
+    } catch (e) {
+      Logger.debug('Failed to read status bar height, using fallback', e);
+    }
+  }
+
+  private contentTopPadding(): number {
+    return this.statusBarHeightVp + LayoutUtil.TITLE_BAR_HEIGHT + LayoutUtil.CONTENT_TOP_GAP;
+  }
+
+  private historyContentTopPadding(): number {
+    return this.contentTopPadding() + LayoutUtil.BOTTOM_BUILDER_HEIGHT;
+  }
+
   private updateBreakpointFromPx(widthPx: number): void {
     const widthVp: number = widthPx / this.screenDensity;
     if (widthVp >= 1200) this.currentBreakpoint = 'xl';
@@ -248,7 +274,8 @@ struct IndexPage {
 
   private activeScrollers(): Scroller[] {
     if (this.currentTab === 0) return [this.scroller0];
-    if (this.currentTab === 1) return [this.scroller1];
+    if (this.currentTab === 1) return [this.forwardScroller];
+    if (this.currentTab === 2) return [this.scroller1];
     return [this.scroller2];
   }
 
@@ -366,7 +393,7 @@ struct IndexPage {
 
   @Builder
   filterBottomBuilder(): void {
-    if (this.currentTab === 1) {
+    if (this.currentTab === 2) {
       SegmentFilterBar({
         filterIndex: this.filterIndex,
         onFilterChange: (index: number) => {
@@ -386,7 +413,7 @@ struct IndexPage {
    */
   private titleBarOptions(): HdsNavigationTitleBarOptions {
     const menu: HdsNavigationMenuContentOptions = {
-      value: this.currentTab === 1 ? [{
+      value: this.currentTab === 2 ? [{
         content: {
           icon: $r('sys.symbol.trash'),
           type: IconStyleMode.NORMAL,
@@ -396,7 +423,7 @@ struct IndexPage {
             this.clearRequested = !this.clearRequested;
           }
         }
-      }] : this.currentTab === 2 ? [{
+      }] : this.currentTab === 3 ? [{
         content: {
           icon: $r('sys.symbol.arrow_clockwise'),
           type: IconStyleMode.NORMAL,
@@ -414,20 +441,24 @@ struct IndexPage {
       menu: menu
     };
     // 历史页才挂筛选栏槽位；其余 Tab 不占这 48vp，标题栏随之变矮
-    if (this.currentTab === 1) {
+    if (this.currentTab === 2) {
       content.bottomBuilder = {
         builder: (): void => this.filterBottomBuilder(),
         height: LayoutUtil.BOTTOM_BUILDER_HEIGHT,
         showType: BottomBuilderShowType.DIRECTLY_SHOW
       };
     }
+    const titleMaterial: hdsMaterial.MaterialType = MaterialConfig.navigationMaterialType();
+    const hasMaterial: boolean = titleMaterial !== hdsMaterial.MaterialType.NONE;
     return {
       content: content,
       style: {
         systemMaterialEffect: {
-          materialType: hdsMaterial.MaterialType.ADAPTIVE,
+          materialType: titleMaterial,
           materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE,
         },
+        // 内容滚到标题栏下方时启用渐变模糊；材质开启时标题栏保持透明，
+        // 由系统材质 + 模糊层叠加出沉浸光感。
         scrollEffectOpts: {
           enableScrollEffect: true,
           scrollEffectType: ScrollEffectType.GRADIENT_BLUR,
@@ -436,17 +467,21 @@ struct IndexPage {
         },
         originalStyle: {
           backgroundStyle: {
-            backgroundColor: Color.Transparent,
+            backgroundColor: hasMaterial ? Color.Transparent : $r('app.color.background'),
           },
         },
         scrollEffectStyle: {
           backgroundStyle: {
-            backgroundColor: $r('sys.color.ohos_id_color_background'),
+            backgroundColor: hasMaterial ? Color.Transparent : $r('app.color.background'),
             // 实际遮罩高度 = 标题栏高度 + maskExtraHeight（默认 32）
             maskExtraHeight: 32
           },
         },
       },
+      // HdsNavigation 已通过 ignoreLayoutSafeArea 铺满状态栏/手势区：
+      // - avoidLayoutSafeArea 必须保持 false，否则标题栏会再叠加一次状态栏高度，整体偏下；
+      // - enableComponentSafeArea 必须为 false，内容才能滚到标题栏下方触发渐变模糊；
+      //   顶部让位由 IndexPage 根据窗口避让区动态计算后传给各 Tab。
       avoidLayoutSafeArea: false,
       enableComponentSafeArea: false
     };
@@ -456,7 +491,7 @@ struct IndexPage {
     HdsNavigation() {
       HdsTabs({ controller: this.tabsController, index: this.currentTab }) {
         TabContent() {
-          StatusTab({ isActive: this.currentTab === 0, scroller: this.scroller0, breakpoint: this.currentBreakpoint, refreshTrigger: this.refreshTrigger, onForwardingChange: (forwarding: boolean) => { this.isForwarding = forwarding; } })
+          StatusTab({ isActive: this.currentTab === 0, scroller: this.scroller0, breakpoint: this.currentBreakpoint, contentTopPad: this.contentTopPadding(), refreshTrigger: this.refreshTrigger, onForwardingChange: (forwarding: boolean) => { this.isForwarding = forwarding; } })
         }
         .tabBar(BottomTabBarStyle.of($r('app.media.ic_status'), '运行')
           .labelStyle({ selectedColor: $r('app.color.primary'), unselectedColor: $r('app.color.tab_icon_inactive') })
@@ -465,22 +500,31 @@ struct IndexPage {
         .scale({ x: this.tabScales[0], y: this.tabScales[0] })
 
         TabContent() {
-          HistoryTab({ isActive: this.currentTab === 1, clearRequested: this.clearRequested, scroller: this.scroller1, filterIndex: this.filterIndex, contentOpacity: this.historyContentOpacity, breakpoint: this.currentBreakpoint })
+          ForwardTab({ isActive: this.currentTab === 1, scroller: this.forwardScroller, breakpoint: this.currentBreakpoint, contentTopPad: this.contentTopPadding(), isForwarding: this.isForwarding })
         }
-        .tabBar(BottomTabBarStyle.of($r('app.media.ic_history'), '历史')
+        .tabBar(BottomTabBarStyle.of($r('app.media.ic_forward'), '转发')
           .labelStyle({ selectedColor: $r('app.color.primary'), unselectedColor: $r('app.color.tab_icon_inactive') })
           .iconStyle({ selectedColor: $r('app.color.primary'), unselectedColor: $r('app.color.tab_icon_inactive') }))
         .opacity(this.tabOpacities[1])
         .scale({ x: this.tabScales[1], y: this.tabScales[1] })
 
         TabContent() {
-          SettingsTab({ isActive: this.currentTab === 2, scroller: this.scroller2, breakpoint: this.currentBreakpoint, resetRequested: this.resetRequested, isForwarding: this.isForwarding })
+          HistoryTab({ isActive: this.currentTab === 2, clearRequested: this.clearRequested, scroller: this.scroller1, filterIndex: this.filterIndex, contentOpacity: this.historyContentOpacity, breakpoint: this.currentBreakpoint, contentTopPad: this.historyContentTopPadding() })
         }
-        .tabBar(BottomTabBarStyle.of($r('app.media.ic_settings'), '设置')
+        .tabBar(BottomTabBarStyle.of($r('app.media.ic_history'), '历史')
           .labelStyle({ selectedColor: $r('app.color.primary'), unselectedColor: $r('app.color.tab_icon_inactive') })
           .iconStyle({ selectedColor: $r('app.color.primary'), unselectedColor: $r('app.color.tab_icon_inactive') }))
         .opacity(this.tabOpacities[2])
         .scale({ x: this.tabScales[2], y: this.tabScales[2] })
+
+        TabContent() {
+          SettingsTab({ isActive: this.currentTab === 3, scroller: this.scroller2, breakpoint: this.currentBreakpoint, contentTopPad: this.contentTopPadding(), resetRequested: this.resetRequested, isForwarding: this.isForwarding })
+        }
+        .tabBar(BottomTabBarStyle.of($r('app.media.ic_settings'), '设置')
+          .labelStyle({ selectedColor: $r('app.color.primary'), unselectedColor: $r('app.color.tab_icon_inactive') })
+          .iconStyle({ selectedColor: $r('app.color.primary'), unselectedColor: $r('app.color.tab_icon_inactive') }))
+        .opacity(this.tabOpacities[3])
+        .scale({ x: this.tabScales[3], y: this.tabScales[3] })
       }
       .barOverlap(true)
       .scrollable(false)
@@ -509,6 +553,8 @@ struct IndexPage {
     .titleMode(HdsNavigationTitleMode.MINI)
     .backgroundColor($r('app.color.background'))
     .bindToScrollable(this.activeScrollers())
+    // 让 HdsNavigation 自身铺满状态栏/手势区，标题栏再由 titleBar 安全区选项避让一次；
+    // 这样既不会双重让位，也不会让悬浮 Tab 栏悬在安全区上方。
     .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
     .titleBar(this.titleBarOptions())
   }

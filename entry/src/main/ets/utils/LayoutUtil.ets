@@ -20,36 +20,28 @@ const BAR_MASK_HEIGHT: number = 96;
 const BAR_BOTTOM_MARGIN: number = 28;
 
 /**
- * 历史页在通用留白之上额外需要的顶部留白（让开标题栏里的分段筛选栏）。
- *
- * 标题栏 bottomBuilder 声明高度为 48，但那只是系统为筛选栏预留的槽位高度，
- * 分段按钮实际视觉高度更小、且通用留白本身已含一部分余量，
- * 因此这里不是直接加 48（会显得空隙过大），而是加一个实测值。
- *
- * 取值边界（改这个值前先看这段）：
- * - 低于 ~21 就会复现「分段按钮与首条记录重叠」；
- * - 48 是槽位满额，视觉上偏空。
- * 当前取中间偏保守值，想再紧一点可改小，但别低于 24。
- */
-const FILTER_BAR_EXTRA_PAD: number = 28;
-
-/**
  * 标题栏 bottomBuilder（历史页筛选栏槽位）的高度。
- * 抽成常量，供 IndexPage 声明 bottomBuilder 与这里的内容留白共用，避免两处各写 48。
+ * 抽成常量，供 IndexPage 声明 bottomBuilder 高度使用。
  */
 const BOTTOM_BUILDER_HEIGHT: number = 48;
 
 /**
- * 非历史 Tab 内容区顶部留白（让开状态栏 + MINI 标题栏）。
- *
- * 这些 Tab 不挂 bottomBuilder，标题栏只有 56vp；原 128 是含 48vp 筛选栏槽位的
- * 标定值，扣掉 48 后仍保留原有的间距余量，不会因标题栏变矮而空出一截。
+ * MINI 标题栏高度（vp）——标题栏沉浸滚动时内容需要自行让开它。
+ * 状态栏高度由 IndexPage 从窗口避让区动态读取，不能写死。
  */
-const TAB_CONTENT_TOP_PAD: number = 128 - BOTTOM_BUILDER_HEIGHT;
+const TITLE_BAR_HEIGHT: number = 56;
 
-/** 历史页顶部留白 = 非历史基础留白 + bottomBuilder 槽位 + 筛选栏额外留白（结果仍为 156） */
-const HISTORY_TAB_CONTENT_TOP_PAD: number =
-  TAB_CONTENT_TOP_PAD + BOTTOM_BUILDER_HEIGHT + FILTER_BAR_EXTRA_PAD;
+/** 状态栏高度兜底值（vp）：窗口避让区尚未测量完成时的首帧使用 */
+const STATUS_BAR_FALLBACK_VP: number = 40;
+
+/** 内容与标题栏之间的常规视觉间距（vp） */
+const CONTENT_TOP_GAP: number = 16;
+
+/** 非历史 Tab 顶部留白兜底值（实际由 IndexPage 传入动态值） */
+const TAB_CONTENT_TOP_PAD: number = STATUS_BAR_FALLBACK_VP + TITLE_BAR_HEIGHT + CONTENT_TOP_GAP;
+
+/** 历史页顶部留白兜底值（实际由 IndexPage 传入动态值） */
+const HISTORY_TAB_CONTENT_TOP_PAD: number = TAB_CONTENT_TOP_PAD + BOTTOM_BUILDER_HEIGHT;
 
 /** 无断点命中时的横向内边距 */
 const DEFAULT_H_PAD: number = 16;
@@ -78,6 +70,12 @@ const CONTROL_EXTRA_WIDTH: Record<string, number> = {
 export class LayoutUtil {
   /** 标题栏 bottomBuilder（历史页筛选栏槽位）高度，供 IndexPage 声明高度使用 */
   static readonly BOTTOM_BUILDER_HEIGHT: number = BOTTOM_BUILDER_HEIGHT;
+  /** MINI 标题栏高度，供 IndexPage 计算沉浸滚动的顶部留白 */
+  static readonly TITLE_BAR_HEIGHT: number = TITLE_BAR_HEIGHT;
+  /** 内容与标题栏之间的常规间距 */
+  static readonly CONTENT_TOP_GAP: number = CONTENT_TOP_GAP;
+  /** 状态栏高度兜底值（窗口避让区尚未就绪时使用） */
+  static readonly STATUS_BAR_FALLBACK_VP: number = STATUS_BAR_FALLBACK_VP;
   /** 非历史 Tab 内容区顶部留白基础值——StatusTab / SettingsTab 引用它，不要再各写数字 */
   static readonly TAB_CONTENT_TOP_PAD: number = TAB_CONTENT_TOP_PAD;
   /** 历史页专用顶部留白：非历史基础留白 + bottomBuilder 槽位 + 分段筛选栏额外留白 */

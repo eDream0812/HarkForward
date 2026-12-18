@@ -70,19 +70,6 @@ export class AppConstants {
 }
 
 /**
- * 过滤模式字面值的唯一真相。
- *
- * 与 RecordStatus 同理：'blacklist' / 'whitelist' 曾在 6 个文件里硬编 11 处，
- * 判定「当前是不是白名单」的规则因此散落各处，改模式语义漏一处就静默走反。
- */
-export class FilterMode {
-  /** 黑名单：列表内的应用**不**转发 */
-  static readonly BLACKLIST: string = 'blacklist';
-  /** 白名单：**只**转发列表内的应用 */
-  static readonly WHITELIST: string = 'whitelist';
-}
-
-/**
  * 主题模式字面值的唯一真相。
  *
  * 取值与 Labels.THEME_OPTIONS 的索引顺序对应（0=跟随系统 1=浅色 2=深色）。
