@@ -23,6 +23,7 @@ export class ServerType {
   static readonly WECOM_ROBOT: string = 'wecom_robot';
   static readonly WECOM_APP: string = 'wecom_app';
   static readonly WEBHOOK: string = 'webhook';
+  static readonly EMAIL: string = 'email';
 }
 
 /**
@@ -41,7 +42,8 @@ export const SERVER_TYPES: string[] = [
   ServerType.GGSUPER,
   ServerType.WECOM_ROBOT,
   ServerType.WECOM_APP,
-  ServerType.WEBHOOK
+  ServerType.WEBHOOK,
+  ServerType.EMAIL
 ];
 
 /** 类型判定谓词——给只持有 type 字符串、没有 PushServer/ServerDraft 实例的调用方用。
@@ -56,6 +58,7 @@ export function isGgsuperType(type: string): boolean { return type === ServerTyp
 export function isWecomRobotType(type: string): boolean { return type === ServerType.WECOM_ROBOT; }
 export function isWecomAppType(type: string): boolean { return type === ServerType.WECOM_APP; }
 export function isWebhookType(type: string): boolean { return type === ServerType.WEBHOOK; }
+export function isEmailType(type: string): boolean { return type === ServerType.EMAIL; }
 
 /**
  * GGSuper 官方服务地址——该渠道**不接受自建地址**。
@@ -80,7 +83,8 @@ const DISPLAY_NAMES: Record<string, string> = {
   'ggsuper': '全能消息',
   'wecom_robot': '企业微信',
   'wecom_app': '企业微信应用',
-  'webhook': 'Webhook'
+  'webhook': 'Webhook',
+  'email': '邮箱'
 };
 
 /** 类型 → 副标题（用于列表说明） */
@@ -94,7 +98,8 @@ const SUBTITLES: Record<string, string> = {
   'ggsuper': '全能消息推送服务',
   'wecom_robot': '企业微信群机器人',
   'wecom_app': '企业微信自建应用消息',
-  'webhook': '通用 Webhook 转发'
+  'webhook': '通用 Webhook 转发',
+  'email': '邮件转发（SMTP）'
 };
 
 export function serverTypeDisplayName(type: string): string {
@@ -121,6 +126,7 @@ export function serverTypeBadgeColor(type: string): ResourceColor {
   if (isWecomRobotType(type)) return '#0082FF';
   if (isWecomAppType(type)) return '#0082FF';
   if (isWebhookType(type)) return '#607D8B';
+  if (isEmailType(type)) return '#E91E63';
   return '#5E6DFF';
 }
 

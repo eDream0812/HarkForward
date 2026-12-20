@@ -1,6 +1,7 @@
 import { PushServer } from '../models/PushServer';
 import { ServerDraft, WebhookHeaderItem } from '../models/ServerDraft';
 import { BarkEncrypt } from '../utils/BarkEncrypt';
+import { EmailSender } from '../utils/EmailSender';
 import { LayoutUtil } from '../utils/LayoutUtil';
 import {
   GGSUPER_OFFICIAL_URL,
@@ -377,6 +378,48 @@ export struct ServerSheet {
               onChange: (value: string) => { this.draft.webhookResponse = value; }
             })
             FormHint({ text: '填写后需响应内容包含该关键字才算发送成功；留空时 HTTP 2xx 即视为成功' })
+          } else if (this.draft.isEmail()) {
+            FormField({
+              label: 'SMTP 服务器', placeholder: '如: smtp.qq.com',
+              text: this.draft.mailHost, password: false, editable: !this.locked,
+              onChange: (value: string) => { this.draft.mailHost = value; }
+            })
+            FormHint({ text: '邮箱服务商的 SMTP 服务器地址，可在邮箱设置的帮助文档中找到' })
+            FormField({
+              label: 'SMTP 端口', placeholder: '465',
+              text: this.draft.mailPort, password: false, editable: !this.locked,
+              onChange: (value: string) => { this.draft.mailPort = value; }
+            })
+            FormHint({ text: '仅支持 SSL 直连，常用端口为 465' })
+            FormField({
+              label: '发件人邮箱', placeholder: '如: example@qq.com',
+              text: this.draft.mailFrom, password: false, editable: !this.locked,
+              onChange: (value: string) => {
+                this.draft.mailFrom = value;
+                // 常见邮箱后缀自动回填 SMTP 服务器，用户可手动覆盖
+                if (this.draft.mailHost.length === 0) {
+                  this.draft.mailHost = EmailSender.suggestHost(value);
+                }
+              }
+            })
+            FormField({
+              label: 'SMTP 授权码', placeholder: '输入邮箱的授权码或密码',
+              text: this.draft.mailAuthCode, password: true, editable: !this.locked,
+              onChange: (value: string) => { this.draft.mailAuthCode = value; }
+            })
+            FormHint({ text: '部分邮箱（如 QQ 邮箱）需在设置中开启 SMTP 服务并使用授权码而非登录密码' })
+            FormField({
+              label: '收件人邮箱', placeholder: '如: receiver@example.com',
+              text: this.draft.mailTo, password: false, editable: !this.locked,
+              onChange: (value: string) => { this.draft.mailTo = value; }
+            })
+            FormHint({ text: '多个收件人用英文逗号分隔' })
+            FormField({
+              label: '发件人昵称 (可选)', placeholder: '如: HarmonySend',
+              text: this.draft.mailNickname, password: false, editable: !this.locked,
+              onChange: (value: string) => { this.draft.mailNickname = value; }
+            })
+            FormHint({ text: '显示在收件箱的发件人名称，留空时使用发件人邮箱' })
           }
 
           if (this.draft.isBark() || this.draft.isHotify() || this.draft.isNtfy()) {

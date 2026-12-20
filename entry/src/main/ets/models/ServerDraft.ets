@@ -10,7 +10,8 @@ import {
   isGgsuperType,
   isWecomRobotType,
   isWecomAppType,
-  isWebhookType
+  isWebhookType,
+  isEmailType
 } from '../utils/ServerTypes';
 import { PushServer } from './PushServer';
 
@@ -81,6 +82,12 @@ export class ServerDraft {
   @Trace keywordFilter: string = '';
   @Trace ttlEnabled: boolean = false;
   @Trace ttlMinutes: string = '';
+  @Trace mailHost: string = '';
+  @Trace mailPort: string = '465';
+  @Trace mailFrom: string = '';
+  @Trace mailAuthCode: string = '';
+  @Trace mailTo: string = '';
+  @Trace mailNickname: string = '';
 
   /** 类型判定谓词——与 PushServer 的同名方法语义一致，均委托给 ServerTypes */
   isBark(): boolean { return isBarkType(this.type); }
@@ -93,6 +100,7 @@ export class ServerDraft {
   isWecomRobot(): boolean { return isWecomRobotType(this.type); }
   isWecomApp(): boolean { return isWecomAppType(this.type); }
   isWebhook(): boolean { return isWebhookType(this.type); }
+  isEmail(): boolean { return isEmailType(this.type); }
 
   static fromServer(server: PushServer): ServerDraft {
     const draft = new ServerDraft();
@@ -166,6 +174,12 @@ export class ServerDraft {
     draft.keywordFilter = server.keywordFilter;
     draft.ttlEnabled = server.ttlEnabled;
     draft.ttlMinutes = server.ttlMinutes;
+    draft.mailHost = server.mailHost;
+    draft.mailPort = server.mailPort;
+    draft.mailFrom = server.mailFrom;
+    draft.mailAuthCode = server.mailAuthCode;
+    draft.mailTo = server.mailTo;
+    draft.mailNickname = server.mailNickname;
     return draft;
   }
 
@@ -226,6 +240,12 @@ export class ServerDraft {
     server.keywordFilter = this.keywordFilter.trim();
     server.ttlEnabled = this.ttlEnabled;
     server.ttlMinutes = this.ttlMinutes.trim();
+    server.mailHost = this.mailHost.trim();
+    server.mailPort = this.mailPort.trim();
+    server.mailFrom = this.mailFrom.trim();
+    server.mailAuthCode = this.mailAuthCode.trim();
+    server.mailTo = this.mailTo.trim();
+    server.mailNickname = this.mailNickname.trim();
     return server;
   }
 }

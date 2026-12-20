@@ -12,6 +12,7 @@ import { FeishuSender } from './FeishuSender';
 import { GgsuperSender } from './GgsuperSender';
 import { WecomSender } from './WecomSender';
 import { WebhookSender } from './WebhookSender';
+import { EmailSender } from './EmailSender';
 
 import { Diagnostics, DiagnosticsInput } from './Diagnostics';
 import { NetReadiness } from './NetworkGate';
@@ -316,6 +317,10 @@ export class BarkSender {
         return await BarkSender.withRetry((): Promise<BarkSendResult> =>
           WebhookSender.send(server, pushTitle, body || '(无内容)', appName));
       }
+      if (server.isEmail()) {
+        return await BarkSender.withRetry((): Promise<BarkSendResult> =>
+          EmailSender.send(server, pushTitle, body || '(无内容)'));
+      }
 
       if (server.isBark() && server.enableEncryption) {
         const expectedKeyLen = BarkEncrypt.getExpectedKeyLength(server.encryptionAlgo);
@@ -530,6 +535,8 @@ export class BarkSender {
       body = '这是一条来自 HarmonyOS 的飞书应用测试推送，如果您收到了说明配置正确。';
     } else if (server.isGgsuper()) {
       body = '这是一条来自 HarmonyOS 的全能消息测试推送，如果您收到了说明配置正确。';
+    } else if (server.isEmail()) {
+      body = '这是一条来自 HarmonyOS 的邮件测试推送，如果您收到了说明配置正确。';
     } else {
       body = '这是一条来自 HarmonyOS 的测试推送，如果您收到了说明配置正确。';
     }

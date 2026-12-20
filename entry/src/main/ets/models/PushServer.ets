@@ -12,7 +12,8 @@ import {
   isGgsuperType,
   isWecomRobotType,
   isWecomAppType,
-  isWebhookType
+  isWebhookType,
+  isEmailType
 } from '../utils/ServerTypes';
 
 @ObservedV2
@@ -68,6 +69,18 @@ export class PushServer {
   @Trace ttlEnabled: boolean = false;
   /** 推送保活时长（分钟，字符串输入；发送时 ×60 转秒；非法值不发送） */
   @Trace ttlMinutes: string = '';
+  /** Email 渠道：SMTP 服务器地址，如 smtp.qq.com */
+  @Trace mailHost: string = '';
+  /** Email 渠道：SMTP 端口（仅支持 SSL 465） */
+  @Trace mailPort: string = '465';
+  /** Email 渠道：发件邮箱 */
+  @Trace mailFrom: string = '';
+  /** Email 渠道：授权码/密码 */
+  @Trace mailAuthCode: string = '';
+  /** Email 渠道：收件邮箱（中英文逗号分隔） */
+  @Trace mailTo: string = '';
+  /** Email 渠道：发件人昵称（可选） */
+  @Trace mailNickname: string = '';
 
   static generateId(): string {
     return `${Date.now()}_${Math.floor(Math.random() * 100000)}`;
@@ -96,6 +109,7 @@ export class PushServer {
   isWecomRobot(): boolean { return isWecomRobotType(this.type); }
   isWecomApp(): boolean { return isWecomAppType(this.type); }
   isWebhook(): boolean { return isWebhookType(this.type); }
+  isEmail(): boolean { return isEmailType(this.type); }
 
   /**
    * 是否可用于转发：已启用且配置有效。
@@ -127,6 +141,10 @@ export class PushServer {
     if (this.isWebhook()) {
       return this.serverUrl.length > 0;
     }
+    if (this.isEmail()) {
+      return this.mailHost.length > 0 && this.mailFrom.length > 0
+        && this.mailAuthCode.length > 0 && this.mailTo.length > 0;
+    }
     return this.deviceKey.length > 0 && this.serverUrl.length > 0;
   }
 
@@ -150,7 +168,7 @@ export class PushServer {
   }
 
   toJson(): string {
-    return `{"id":${JSON.stringify(this.id)},"type":${JSON.stringify(this.type)},"name":${JSON.stringify(this.name)},"serverUrl":${JSON.stringify(this.serverUrl)},"deviceKey":${JSON.stringify(this.deviceKey)},"enabled":${this.enabled},"group":${JSON.stringify(this.group)},"level":${JSON.stringify(this.level)},"icon":${JSON.stringify(this.icon)},"sound":${JSON.stringify(this.sound)},"enableEncryption":${this.enableEncryption},"encryptionAlgo":${JSON.stringify(this.encryptionAlgo)},"encryptionMode":${JSON.stringify(this.encryptionMode)},"ntfyAuthType":${JSON.stringify(this.ntfyAuthType)},"ntfyUsername":${JSON.stringify(this.ntfyUsername)},"ntfyPassword":${JSON.stringify(this.ntfyPassword)},"ntfyToken":${JSON.stringify(this.ntfyToken)},"dingtalkSecret":${JSON.stringify(this.dingtalkSecret)},"dingtalkMsgType":${JSON.stringify(this.dingtalkMsgType)},"feishuSecret":${JSON.stringify(this.feishuSecret)},"feishuMsgType":${JSON.stringify(this.feishuMsgType)},"feishuAppId":${JSON.stringify(this.feishuAppId)},"feishuAppSecret":${JSON.stringify(this.feishuAppSecret)},"feishuReceiveId":${JSON.stringify(this.feishuReceiveId)},"feishuReceiveIdType":${JSON.stringify(this.feishuReceiveIdType)},"ggsuperToken":${JSON.stringify(this.ggsuperToken)},"ggsuperSender":${JSON.stringify(this.ggsuperSender)},"ggsuperClickUrl":${JSON.stringify(this.ggsuperClickUrl)},"wecomMsgType":${JSON.stringify(this.wecomMsgType)},"wecomAtAll":${this.wecomAtAll},"wecomAtMobiles":${JSON.stringify(this.wecomAtMobiles)},"wecomCorpId":${JSON.stringify(this.wecomCorpId)},"wecomAgentId":${JSON.stringify(this.wecomAgentId)},"wecomSecret":${JSON.stringify(this.wecomSecret)},"wecomToUser":${JSON.stringify(this.wecomToUser)},"webhookMethod":${JSON.stringify(this.webhookMethod)},"webhookParams":${JSON.stringify(this.webhookParams)},"webhookSecret":${JSON.stringify(this.webhookSecret)},"webhookResponse":${JSON.stringify(this.webhookResponse)},"webhookHeaders":${JSON.stringify(this.webhookHeaders)},"keywordFilterEnabled":${this.keywordFilterEnabled},"keywordFilter":${JSON.stringify(this.keywordFilter)},"ttlEnabled":${this.ttlEnabled},"ttlMinutes":${JSON.stringify(this.ttlMinutes)}}`;
+    return `{"id":${JSON.stringify(this.id)},"type":${JSON.stringify(this.type)},"name":${JSON.stringify(this.name)},"serverUrl":${JSON.stringify(this.serverUrl)},"deviceKey":${JSON.stringify(this.deviceKey)},"enabled":${this.enabled},"group":${JSON.stringify(this.group)},"level":${JSON.stringify(this.level)},"icon":${JSON.stringify(this.icon)},"sound":${JSON.stringify(this.sound)},"enableEncryption":${this.enableEncryption},"encryptionAlgo":${JSON.stringify(this.encryptionAlgo)},"encryptionMode":${JSON.stringify(this.encryptionMode)},"ntfyAuthType":${JSON.stringify(this.ntfyAuthType)},"ntfyUsername":${JSON.stringify(this.ntfyUsername)},"ntfyPassword":${JSON.stringify(this.ntfyPassword)},"ntfyToken":${JSON.stringify(this.ntfyToken)},"dingtalkSecret":${JSON.stringify(this.dingtalkSecret)},"dingtalkMsgType":${JSON.stringify(this.dingtalkMsgType)},"feishuSecret":${JSON.stringify(this.feishuSecret)},"feishuMsgType":${JSON.stringify(this.feishuMsgType)},"feishuAppId":${JSON.stringify(this.feishuAppId)},"feishuAppSecret":${JSON.stringify(this.feishuAppSecret)},"feishuReceiveId":${JSON.stringify(this.feishuReceiveId)},"feishuReceiveIdType":${JSON.stringify(this.feishuReceiveIdType)},"ggsuperToken":${JSON.stringify(this.ggsuperToken)},"ggsuperSender":${JSON.stringify(this.ggsuperSender)},"ggsuperClickUrl":${JSON.stringify(this.ggsuperClickUrl)},"wecomMsgType":${JSON.stringify(this.wecomMsgType)},"wecomAtAll":${this.wecomAtAll},"wecomAtMobiles":${JSON.stringify(this.wecomAtMobiles)},"wecomCorpId":${JSON.stringify(this.wecomCorpId)},"wecomAgentId":${JSON.stringify(this.wecomAgentId)},"wecomSecret":${JSON.stringify(this.wecomSecret)},"wecomToUser":${JSON.stringify(this.wecomToUser)},"webhookMethod":${JSON.stringify(this.webhookMethod)},"webhookParams":${JSON.stringify(this.webhookParams)},"webhookSecret":${JSON.stringify(this.webhookSecret)},"webhookResponse":${JSON.stringify(this.webhookResponse)},"webhookHeaders":${JSON.stringify(this.webhookHeaders)},"keywordFilterEnabled":${this.keywordFilterEnabled},"keywordFilter":${JSON.stringify(this.keywordFilter)},"ttlEnabled":${this.ttlEnabled},"ttlMinutes":${JSON.stringify(this.ttlMinutes)},"mailHost":${JSON.stringify(this.mailHost)},"mailPort":${JSON.stringify(this.mailPort)},"mailFrom":${JSON.stringify(this.mailFrom)},"mailAuthCode":${JSON.stringify(this.mailAuthCode)},"mailTo":${JSON.stringify(this.mailTo)},"mailNickname":${JSON.stringify(this.mailNickname)}}`;
   }
 
   /**
@@ -216,6 +234,12 @@ export class PushServer {
       server.keywordFilter = obj.keywordFilter ?? server.keywordFilter;
       server.ttlEnabled = obj.ttlEnabled ?? server.ttlEnabled;
       server.ttlMinutes = obj.ttlMinutes ?? server.ttlMinutes;
+      server.mailHost = obj.mailHost ?? server.mailHost;
+      server.mailPort = obj.mailPort ?? server.mailPort;
+      server.mailFrom = obj.mailFrom ?? server.mailFrom;
+      server.mailAuthCode = obj.mailAuthCode ?? server.mailAuthCode;
+      server.mailTo = obj.mailTo ?? server.mailTo;
+      server.mailNickname = obj.mailNickname ?? server.mailNickname;
       return server;
     } catch (e) {
       Logger.error('PushServer.fromJson 解析失败，返回空配置', e);

@@ -22,7 +22,7 @@
 
 邀测链接（2.8.2、AG版）：[AppTest]([AppTest](https://appgallery.huawei.com/apptest/3jTIWtBxeI1))
 
-下载链接:[Github Release](https://github.com/eDream0812/HarkForward/releases/tag/Ver2.8.0)
+下载链接:[GitHub release](https://github.com/eDream0812/HarkForward)
 
 请自行研究侧载方法
 
